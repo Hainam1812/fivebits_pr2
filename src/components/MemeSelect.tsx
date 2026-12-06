@@ -105,7 +105,7 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
         </p>
       </div>
 
-      {/* Friendly Model Alert Banner when MODEL_URL is placeholder or failed */}
+      {/* Friendly Model Alert Banner when MODEL_URL is missing, placeholder, or failed */}
       {modelState.errorCode && (
         <div className="pixel-box-yellow p-4 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -114,7 +114,9 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
               <p className="font-pixel text-[11px] sm:text-xs text-[#ffd23f] mb-1">
                 {modelState.errorCode === 'PLACEHOLDER_URL'
                   ? 'CHƯA CẤU HÌNH MODEL_URL'
-                  : 'CẢNH BÁO TẢI MODEL'}
+                  : modelState.errorCode === 'LOCAL_MODEL_MISSING'
+                    ? 'CHƯA CÓ FILE TRONG public/model/'
+                    : 'CẢNH BÁO TẢI MODEL'}
               </p>
               <p className="font-vt text-lg sm:text-xl text-[#f8f7ff] leading-snug">
                 {modelState.errorMessage}
@@ -134,6 +136,23 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
           )}
         </div>
       )}
+
+      {/* Label Mismatch Warning when local/custom model has different class names */}
+      {!modelState.errorCode &&
+        modelState.modelLabels.length > 0 &&
+        MEMES.some((m) => !modelState.modelLabels.includes(m.className)) && (
+          <div className="pixel-box-yellow p-4 mb-6 flex items-start gap-3">
+            <PixelWarningIcon size={24} className="mt-0.5" />
+            <div>
+              <p className="font-pixel text-[11px] sm:text-xs text-[#ffd23f] mb-1">
+                LƯU Ý TÊN LỚP MODEL
+              </p>
+              <p className="font-vt text-lg sm:text-xl text-[#f8f7ff] leading-snug">
+                Model đã nạp có các lớp: {modelState.modelLabels.join(', ')}. Hãy đảm bảo `className` trong src/config.ts khớp chính xác với tên lớp trong model của bạn.
+              </p>
+            </div>
+          </div>
+        )}
 
       {/* Meme Card Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">

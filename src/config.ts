@@ -1,11 +1,14 @@
 import type { MemeItem } from './types';
 
 /**
- * Dán link model đã Export (Upload my model) từ Google Teachable Machine vào đây.
- * Ví dụ: "https://teachablemachine.withgoogle.com/models/AbCdEfGhI/"
+ * Đường dẫn model Google Teachable Machine:
+ * - Dùng model trên máy: chép 3 file (model.json, metadata.json, weights.bin)
+ *   vào thư mục `public/model/` ở gốc dự án và giữ nguyên giá trị '/model/'.
+ * - Dùng model online: dán link đã Upload từ Teachable Machine, ví dụ:
+ *   "https://teachablemachine.withgoogle.com/models/AbCdEfGhI/"
  * Code sẽ tự nối thêm "model.json" và "metadata.json".
  */
-export const MODEL_URL = 'https://teachablemachine.withgoogle.com/models/XXXXXXX/';
+export const MODEL_URL = '/model/';
 
 // Ngưỡng xác suất để tính là khớp biểu cảm (0.75 = 75%)
 export const THRESHOLD = 0.75;

@@ -2,6 +2,7 @@ export type ScreenState = 'TITLE' | 'SELECT' | 'PLAYING';
 
 export type ModelErrorCode =
   | 'PLACEHOLDER_URL'
+  | 'LOCAL_MODEL_MISSING'
   | 'SCRIPT_NOT_LOADED'
   | 'MODEL_LOAD_ERROR'
   | null;

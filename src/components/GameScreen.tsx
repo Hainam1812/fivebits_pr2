@@ -362,7 +362,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <p className="font-pixel text-[10px] sm:text-xs text-[#ffd23f] mb-1">
                 {modelState.errorCode === 'PLACEHOLDER_URL'
                   ? 'MODEL_URL CHƯA ĐƯỢC THAY'
-                  : 'KHÔNG TẢI ĐƯỢC MODEL'}
+                  : modelState.errorCode === 'LOCAL_MODEL_MISSING'
+                    ? 'CHƯA CÓ FILE TRONG public/model/'
+                    : 'KHÔNG TẢI ĐƯỢC MODEL'}
               </p>
               <p className="font-vt text-lg text-[#f8f7ff] leading-snug">
                 {modelState.errorMessage}
@@ -381,6 +383,24 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </div>
         </div>
       )}
+
+      {/* Target Class Mismatch Notice */}
+      {!modelState.isLoading &&
+        !modelState.errorCode &&
+        modelState.modelLabels.length > 0 &&
+        !modelState.modelLabels.includes(meme.className) && (
+          <div className="pixel-box-yellow p-4 mb-5 flex items-start gap-3">
+            <PixelWarningIcon size={24} className="mt-0.5" />
+            <div>
+              <p className="font-pixel text-[10px] sm:text-xs text-[#ffd23f] mb-1">
+                CHƯA KHỚP TÊN LỚP MODEL
+              </p>
+              <p className="font-vt text-lg text-[#f8f7ff] leading-snug">
+                Lớp mục tiêu &quot;{meme.className}&quot; chưa có trong model (các lớp hiện có: {modelState.modelLabels.join(', ')}). Hãy sửa lại `className` trong src/config.ts cho khớp.
+              </p>
+            </div>
+          </div>
+        )}
 
       {/* Main 2-Column Arena */}
       {!modelState.isLoading && (

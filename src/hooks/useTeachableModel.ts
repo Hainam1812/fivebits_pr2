@@ -6,6 +6,7 @@ declare const tmImage: any;
 
 export interface TeachableModelState {
   model: any | null;
+  modelLabels: string[];
   isLoading: boolean;
   loadingProgress: number;
   errorCode: ModelErrorCode;
@@ -15,10 +16,15 @@ export interface TeachableModelState {
   retryLoad: () => Promise<any | null>;
 }
 
+function isLocalModelPath(url: string): boolean {
+  return url.trim().startsWith('/');
+}
+
 function isPlaceholderModelUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return true;
   if (trimmed.includes('XXXXXXX')) return true;
+  if (isLocalModelPath(trimmed)) return false;
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol !== 'https:' && parsed.protocol !== 'http:';
@@ -27,8 +33,23 @@ function isPlaceholderModelUrl(url: string): boolean {
   }
 }
 
+async function verifyLocalJsonExists(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return false;
+    const contentType = res.headers.get('content-type') ?? '';
+    if (contentType.includes('text/html')) return false;
+    const text = await res.text();
+    const parsed = JSON.parse(text);
+    return typeof parsed === 'object' && parsed !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function useTeachableModel(): TeachableModelState {
   const [model, setModel] = useState<any | null>(null);
+  const [modelLabels, setModelLabels] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [errorCode, setErrorCode] = useState<ModelErrorCode>(null);
@@ -61,7 +82,7 @@ export function useTeachableModel(): TeachableModelState {
     if (isPlaceholderUrl) {
       setErrorCode('PLACEHOLDER_URL');
       setErrorMessage(
-        'MODEL_URL vẫn đang là link mẫu (XXXXXXX). Hãy xuất model từ Google Teachable Machine và dán link vào src/config.ts để AI chấm điểm thật!'
+        'MODEL_URL vẫn đang là link mẫu (XXXXXXX). Hãy đặt 3 file model vào public/model/ hoặc dán link Teachable Machine vào src/config.ts.'
       );
       return null;
     }
@@ -91,19 +112,42 @@ export function useTeachableModel(): TeachableModelState {
       });
     }, 180);
 
-    const base = MODEL_URL.trim().endsWith('/')
-      ? MODEL_URL.trim()
-      : `${MODEL_URL.trim()}/`;
+    const trimmed = MODEL_URL.trim();
+    const base = trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
     const modelURL = `${base}model.json`;
     const metadataURL = `${base}metadata.json`;
+    const isLocal = isLocalModelPath(trimmed);
 
     const promise = (async () => {
       try {
+        if (isLocal) {
+          const [hasModelJson, hasMetaJson] = await Promise.all([
+            verifyLocalJsonExists(modelURL),
+            verifyLocalJsonExists(metadataURL),
+          ]);
+          if (!hasModelJson || !hasMetaJson) {
+            clearProgressTimer();
+            setLoadingProgress(0);
+            setIsLoading(false);
+            setErrorCode('LOCAL_MODEL_MISSING');
+            setErrorMessage(
+              `Chưa tìm thấy file trong thư mục public${base} (cần đủ model.json, metadata.json và weights.bin). Hãy chép 3 file vào public${base} rồi bấm THỬ TẢI LẠI.`
+            );
+            return null;
+          }
+        }
+
         const loadedModel = await tmImage.load(modelURL, metadataURL);
+        const labels: string[] =
+          typeof loadedModel?.getClassLabels === 'function'
+            ? loadedModel.getClassLabels()
+            : [];
+
         clearProgressTimer();
         setLoadingProgress(100);
         modelRef.current = loadedModel;
         setModel(loadedModel);
+        setModelLabels(labels);
         setIsLoading(false);
         return loadedModel;
       } catch {
@@ -112,7 +156,9 @@ export function useTeachableModel(): TeachableModelState {
         setIsLoading(false);
         setErrorCode('MODEL_LOAD_ERROR');
         setErrorMessage(
-          'Không tải được model từ MODEL_URL. Kiểm tra lại đường dẫn đã Upload (Shareable Link) và quyền truy cập mạng.'
+          isLocal
+            ? `Không nạp được model từ public${base}. Kiểm tra xem weights.bin đã đặt cùng thư mục với model.json và đúng định dạng Teachable Machine chưa.`
+            : 'Không tải được model từ MODEL_URL. Kiểm tra lại đường dẫn đã Upload (Shareable Link) và quyền truy cập mạng.'
         );
         return null;
       } finally {
@@ -127,11 +173,13 @@ export function useTeachableModel(): TeachableModelState {
   const retryLoad = useCallback(async () => {
     modelRef.current = null;
     setModel(null);
+    setModelLabels([]);
     return loadInternal();
   }, [loadInternal]);
 
   return {
     model,
+    modelLabels,
     isLoading,
     loadingProgress,
     errorCode,
