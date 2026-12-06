@@ -1,0 +1,57 @@
+Hãy xây dựng một web app mini-game hoàn chỉnh tên "MEME MIMIC" với giao diện PIXEL 3D (pixel art retro kết hợp cảm giác khối 3D/voxel). App phải chạy ngay trong AI Studio Build và deploy được lên web (HTTPS).
+
+## 1. Ý TƯỞNG GAME
+Người chơi nhìn ảnh meme mục tiêu, bật camera và bắt chước biểu cảm/tư thế đó trong 30 giây. Mô hình phân loại ảnh xuất từ Google Teachable Machine (Image Project) chấm độ giống theo thời gian thực.
+- Thắng: xác suất của lớp ứng với meme mục tiêu >= THRESHOLD (0.75) liên tiếp 3 lần dự đoán trước khi hết giờ → dừng đếm ngược, hiện dấu TICK xanh kèm "ĐẠT sau 11.4s – 84.2%".
+- Thua: về 00:00 mà chưa đạt → hiện dấu X đỏ kèm độ giống cao nhất từng đạt, cùng nút "CHƠI LẠI" và "ĐỔI MEME KHÁC".
+
+## 2. CÔNG NGHỆ & CẤU TRÚC
+- React + TypeScript + Tailwind CSS (có thể thêm CSS tùy chỉnh cho hiệu ứng pixel 3D). Không dùng backend, không dùng API key.
+- Nạp Teachable Machine bằng thẻ <script> CDN trong index.html (không cài qua npm):
+  - https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js
+  - https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js
+  Khai báo `declare const tmImage: any;` để TypeScript không báo lỗi.
+- QUAN TRỌNG: cập nhật `metadata.json` với `"requestFramePermissions": ["camera"]` để iframe của AI Studio được phép dùng camera.
+- Tách file rõ ràng: `config.ts` (hằng số + mảng MEMES), `hooks/useTeachableModel.ts`, `hooks/useCountdown.ts`, `components/` (TitleScreen, MemeSelect, GameScreen, ResultOverlay, PixelButton, PixelBar, PixelIcons, SoundToggle), `lib/sfx.ts` (âm thanh 8-bit).
+
+## 3. CẤU HÌNH (trong config.ts, dễ sửa)
+- `MODEL_URL = "https://teachablemachine.withgoogle.com/models/XXXXXXX/"` (placeholder; tự nối `model.json` và `metadata.json`).
+- `THRESHOLD = 0.75`, `STABLE_FRAMES = 3`, `GAME_SECONDS = 30`, `PREDICT_INTERVAL_MS = 200`.
+- `MEMES`: mảng `{ id, label, className, image }`. `className` phải khớp CHÍNH XÁC tên lớp trong Teachable Machine. Tạo sẵn 4 meme mẫu với ảnh placeholder vẽ bằng SVG pixel art (không dùng ảnh ngoài) để app chạy được ngay.
+- Comment tiếng Việt: nên thêm lớp "Neutral/Không diễn" trong model để chống ăn gian.
+
+## 4. LOGIC TEACHABLE MACHINE
+- `tmImage.load(modelURL, metadataURL)` chỉ gọi một lần, tái sử dụng khi chơi lại.
+- `new tmImage.Webcam(400, 400, true)` (lật gương), `await webcam.setup()`, `await webcam.play()`, rồi gắn `webcam.canvas` vào khung camera.
+- Vòng lặp `requestAnimationFrame` gọi `webcam.update()` mỗi frame, nhưng `model.predict(webcam.canvas)` chỉ chạy mỗi `PREDICT_INTERVAL_MS`.
+- Reset bộ đếm ổn định nếu xác suất tụt dưới ngưỡng.
+- Cleanup đầy đủ khi kết thúc lượt hoặc unmount: `webcam.stop()`, cancel animation frame, clear timer.
+
+## 5. LUỒNG MÀN HÌNH
+1. TITLE: logo "MEME MIMIC" dạng khối pixel 3D, nút START, chữ "PRESS START" nhấp nháy, chú thích nhỏ: "Mọi xử lý chạy trên trình duyệt, không lưu hay gửi ảnh/video của bạn đi đâu cả."
+2. CHỌN MEME: lưới thẻ meme (bấm để chọn).
+3. CHƠI:
+   - Trái/trên: khung TARGET MEME (ảnh + nhãn + "ĐẠT KHI ≥ 75%").
+   - Phải/dưới: khung camera và đồng hồ đếm ngược 30s lớn (vàng khi ≤10s, đỏ và rung nhẹ khi ≤5s).
+   - Thanh độ giống dạng HP bar pixel, có vạch ngưỡng 75% và số phần trăm realtime.
+   - Đếm ngược chuẩn bị "3-2-1-GO!" trước khi vào 30s.
+4. KẾT QUẢ (overlay): tick xanh hoặc X đỏ khổng lồ vẽ bằng pixel (nảy/phóng to khi xuất hiện), thông tin thời gian và phần trăm. Thắng có pixel confetti, thua có rung màn hình ngắn.
+
+## 6. PHONG CÁCH "PIXEL 3D"
+- Font Google Fonts: "Press Start 2P" (tiêu đề/nút), "VT323" (nội dung phụ), fallback monospace.
+- `image-rendering: pixelated` cho ảnh và canvas; góc vuông hoặc bo kiểu pixel bằng clip-path.
+- Khối 3D: viền bevel (sáng trên/trái, tối dưới/phải), đổ bóng cứng không blur (`6px 6px 0 #000`), nút nổi có độ dày và lún xuống khi bấm.
+- CSS 3D transforms (`perspective`, `rotateX/Y`): thẻ meme và khung camera hơi nghiêng, xoay nhẹ theo chuột (giảm hoặc tắt trên mobile). Nền là sàn lưới pixel perspective cuộn chậm, kèm vài cube pixel trôi nổi.
+- Bảng màu ~16 màu: nền #1a1033 / #2b1b5e, vàng #ffd23f, xanh lá #3ddc84 (đạt), đỏ #ff4d4d (thất bại), cyan #4dd0e1.
+- Tick và X vẽ bằng pixel (SVG rect hoặc CSS grid), KHÔNG dùng emoji hay ký tự Unicode.
+- Âm thanh 8-bit bằng Web Audio API (bíp đếm ngược, âm thắng, âm thua), có nút bật/tắt; không tải file âm thanh ngoài.
+
+## 7. YÊU CẦU TRẢI NGHIỆM
+- Responsive: điện thoại dọc xếp chồng, laptop hai cột; không tràn ngang.
+- Báo lỗi bằng thông báo kiểu game cho các trường hợp: từ chối quyền camera, không có camera, không tải được model, MODEL_URL còn placeholder. Có màn hình "ĐANG TẢI MODEL..." với thanh loading pixel.
+- Chế độ DEBUG (`?debug=1`) hiển thị xác suất mọi lớp.
+- Điểm cao (số meme đã đạt, thời gian nhanh nhất) lưu bằng localStorage, bọc try/catch; nếu không dùng được thì lưu trong state.
+- Dù MODEL_URL chưa thay, giao diện vẫn hiện đầy đủ và báo lỗi thân thiện, không crash.
+
+## 8. ĐẦU RA
+Toàn bộ app chạy được ngay. Cuối cùng, viết ngắn gọn 5 bước hướng dẫn: (1) xuất model từ Teachable Machine và copy link, (2) dán vào `MODEL_URL`, (3) đặt tên lớp khớp `className`, (4) thay ảnh meme mẫu, (5) deploy.

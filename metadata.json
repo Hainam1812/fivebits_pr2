@@ -1,0 +1,6 @@
+{
+  "name": "MEME MIMIC",
+  "description": "Mini-game PIXEL 3D bắt chước meme thời gian thực với Google Teachable Machine ngay trên trình duyệt.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
