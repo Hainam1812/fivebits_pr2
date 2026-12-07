@@ -4,8 +4,17 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  const rawBase =
+    process.env.VITE_BASE_PATH !== undefined
+      ? process.env.VITE_BASE_PATH
+      : command === 'build'
+        ? '/fivebits_pr2/'
+        : '/';
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+
   return {
+    base,
     plugins: [
       react(),
       tailwindcss(),

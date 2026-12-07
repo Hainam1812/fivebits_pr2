@@ -7,7 +7,7 @@ import type { MemeDifficulty, MemeItem, ThemeName } from './types';
  * - Nếu muốn dùng link online từ Teachable Machine, thay bằng URL dạng:
  *   "https://teachablemachine.withgoogle.com/models/AbCdEfGhI/"
  */
-export const MODEL_URL = '/model/';
+export const MODEL_URL = `${import.meta.env.BASE_URL}model/`;
 
 // Ngưỡng xác suất để tính là khớp biểu cảm/cử chỉ (0.75 = 75%)
 export const THRESHOLD = 0.75;
