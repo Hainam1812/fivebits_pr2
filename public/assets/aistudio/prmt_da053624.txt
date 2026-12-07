@@ -1,0 +1,81 @@
+Hãy THÊM MỘT CHẾ ĐỘ GAME MỚI vào app "MEME MIMIC" hiện có, làm theo LẦN 1 trong 2 lần. Lần này CHƯA dùng camera hay Teachable Machine trong chế độ mới: chim được điều khiển bằng phím Space / chạm giữ màn hình, để tôi kiểm tra vật lý và giao diện trước.
+
+GIỮ NGUYÊN chế độ cũ (Title → Chọn meme → Chơi 30s → Kết quả), hai theme Pixel/Navy, Teachable Machine, THRESHOLD, localStorage, âm thanh, debug mode. Không đổi tên hàm/hook cũ, không phá logic cũ; chỉ thêm mới và tái sử dụng.
+
+## 1. Ý TƯỞNG CHẾ ĐỘ MỚI: "MEME BIRD"
+Game bay kiểu Flappy Bird, màn hình cuộn ngang:
+- Các CỘT CHƯỚNG NGẠI VẬT cắm từ MẶT ĐẤT lên với độ cao tùy ý (chỉ cột từ dưới lên, không có cột treo từ trên xuống).
+- Con chim pixel đứng ở khoảng 25% chiều ngang khung.
+- Khi giữ Space (hoặc chạm giữ): chim vỗ cánh và bay lên. Khi thả: chim ngừng vỗ cánh (cánh cụp), rơi xuống theo trọng lực.
+- Vượt qua một cột (mép phải cột nằm hẳn sau chim) → cộng 1 điểm, phát sự kiện `onPillarPassed` (lần này chỉ cộng điểm, hiện "+1" và flash nhẹ; ở lần 2 sẽ gắn việc đổi meme vào sự kiện này).
+
+## 2. BỐ CỤC KHUNG GAME (theo bản phác thảo)
+- Một khung game lớn chiếm gần hết vùng nội dung, viền theo theme.
+- GÓC TRÊN PHẢI: dành sẵn một vùng cho ô camera nhỏ (22–28% chiều rộng khung, tỉ lệ 4:3) và bên dưới/bên cạnh là một thẻ "MEME HIỆN TẠI". Lần này chỉ vẽ KHUNG RỖNG có nhãn placeholder ("CAMERA" và "MEME") đúng kích thước và vị trí, để lần 2 chỉ việc gắn nội dung vào. Vùng này nằm trong lớp HUD riêng, không che vùng chơi chính.
+- Góc trên trái: điểm hiện tại, điểm cao, 3 trái tim pixel (mạng).
+- Phía dưới: mặt đất pixel cuộn liên tục, cột mọc từ đất. Chim bắt đầu ở giữa theo chiều dọc.
+- Nút PAUSE và nút FULLSCREEN ở góc khung.
+
+## 3. THANH CÔNG CỤ BÊN TRÁI (CHUYỂN CHẾ ĐỘ)
+- Thêm sidebar bên trái (nếu app chưa có) với 2 mục: "Mimic Challenge" (chế độ cũ) và "Meme Bird" (chế độ mới). Mỗi mục có icon pixel (SVG rect) và nhãn. Mục đang chọn nổi bật theo theme (Pixel: nền vàng; Navy: nền tím/glow).
+- Điện thoại: sidebar thu thành thanh tab ở đáy hoặc nút hamburger mở drawer, không chiếm chiều ngang khung game.
+- Chuyển chế độ phải dọn dẹp sạch: dừng vòng lặp, dừng webcam của chế độ cũ, hủy timer/animation frame, gỡ listener. Khi đang chơi mà bấm chuyển mục, hiện hộp xác nhận kiểu game ("Rời lượt chơi?").
+- Chuyển chế độ có animation: khung cũ trượt ra, khung mới trượt vào với ease-out-back.
+- Công tắc đổi theme vẫn hoạt động mọi lúc, không làm reset ván chơi.
+
+## 4. TOÀN MÀN HÌNH
+- Nút FULLSCREEN (icon pixel mở rộng/thu nhỏ) và phím F. Dùng Fullscreen API trên phần tử bọc khung game (không phải toàn trang) để HUD vẫn nằm trong khung.
+- Fallback cho trình duyệt không hỗ trợ (iOS Safari): "giả toàn màn hình" bằng CSS `position: fixed; inset: 0`, z-index cao, `100dvh`, kèm nút thoát rõ ràng.
+- Lắng nghe `fullscreenchange` để cập nhật icon; ESC thoát bình thường.
+- Ván chơi KHÔNG reset khi vào/ra fullscreen: canvas tự resize, giữ tỉ lệ.
+- Điện thoại dọc: hiện một dòng gợi ý xoay ngang, không chặn chơi.
+
+## 5. RENDER VÀ VÒNG LẶP
+- Một `<canvas>` độ phân giải logic thấp (320×180), scale bằng CSS với `image-rendering: pixelated`, `imageSmoothingEnabled = false`. Mọi sprite (chim, cột, đất, mây, sao) vẽ bằng mảng pixel/`fillRect`, không dùng ảnh ngoài.
+- `requestAnimationFrame` với fixed timestep 60Hz + accumulator (hoặc `dt` kẹp tối đa) để tốc độ không phụ thuộc 60/120Hz.
+- Tự tạm dừng khi tab ẩn (`visibilitychange`) hoặc mất focus; có nút PAUSE và phím P.
+
+## 6. CẤU HÌNH (thêm `BIRD_CONFIG` vào config.ts, comment tiếng Việt)
+`GRAVITY`, `FLAP_THRUST`, `MAX_RISE_SPEED`, `MAX_FALL_SPEED`, `SCROLL_SPEED_START`, `SCROLL_SPEED_MAX`, `SPEED_RAMP_PER_POINT`, `PILLAR_SPACING`, `PILLAR_WIDTH`, `PILLAR_MIN_H`, `PILLAR_MAX_H`, `LIVES = 3`, `INVINCIBLE_MS = 1200`, `BOUNCE_RESTITUTION = 0.45`. Chọn giá trị mặc định sao cho chơi bằng Space thấy cân bằng và dễ vượt cột lúc đầu.
+
+## 7. VẬT LÝ VÀ ANIMATION (mượt, có "độ tưng")
+- Chim có vận tốc dọc `vy`. Giữ Space: gia tốc hướng lên, `vy` tăng dần, kẹp ở MAX_RISE_SPEED. Thả: trọng lực kéo xuống, kẹp ở MAX_FALL_SPEED. Chuyển giữa hai trạng thái có quán tính, không đổi hướng cứng ngắc.
+- Animation chim:
+  - Bay lên: vỗ cánh nhanh (3–4 frame pixel), thân ngẩng lên.
+  - Ngừng vỗ: cánh cụp, thân chúi xuống dần theo `vy` (tối đa khoảng 40–60°, làm tròn theo bước pixel).
+  - Squash & stretch kiểu pixel: giãn dọc khi bắt đầu bay lên, nén ngang khi đổi hướng, easing có overshoot.
+- Chạm đất: chim NẢY lại 1–2 lần với biên độ giảm dần (BOUNCE_RESTITUTION), kèm bụi pixel; mất 1 mạng, bất tử nhấp nháy INVINCIBLE_MS. Chạm trần: bật nhẹ xuống.
+- Va cột: hit-stop ~80ms, rung màn hình ngắn, chim bật lùi nhẹ, mất 1 mạng, bất tử nhấp nháy. Hết mạng → GAME OVER (chim xoay tròn và rơi).
+- Chuyển trạng thái đều có animation:
+  - Bắt đầu: đếm ngược "3-2-1-GO!" chữ nảy (scale overshoot); chim bay vào từ ngoài khung rồi lơ lửng nhịp nhàng (bobbing) đến GO.
+  - Vượt cột: "+1" nảy lên cạnh chim, flash ngắn, âm báo.
+  - Game over: chữ GAME OVER rơi xuống và nảy lên, bảng điểm trượt vào có độ nảy, các nút "CHƠI LẠI" / "VỀ CHẾ ĐỘ CŨ" xuất hiện lần lượt.
+- Tôn trọng `prefers-reduced-motion`: giảm rung, hit-stop, squash & stretch, hạt bụi.
+
+## 8. SINH CỘT HỢP LÝ
+- Cột sinh ngoài mép phải, cuộn sang trái, cách nhau `PILLAR_SPACING` (giãn nhẹ khi tốc độ tăng).
+- Chiều cao ngẫu nhiên trong [PILLAR_MIN_H, PILLAR_MAX_H], nhưng chênh lệch giữa hai cột liên tiếp bị giới hạn để LUÔN có thể vượt qua (tính theo tốc độ bay/rơi tối đa và khoảng cách). Không sinh cột cao đến mức phải bay sát trần.
+- Cột vẽ pixel có mũ cột và thân, 3 tông màu tạo khối, màu theo theme. Mỗi cột có cờ `passed`.
+- Tốc độ cuộn tăng dần theo điểm đến SCROLL_SPEED_MAX.
+- Hitbox chim nhỏ hơn sprite khoảng 70%.
+- Tách logic sinh cột ra `lib/pillars.ts` để dễ test.
+
+## 9. GIAO DIỆN THEO THEME
+- Pixel: bầu trời tối có sao, trăng, đồi pixel xa cuộn chậm (parallax 2–3 lớp), đất cỏ pixel, cột xanh ngọc/vàng champagne viền ink, chim vàng champagne viền ink. Viền cứng, bóng đổ cứng.
+- Navy Classic: bầu trời gradient navy với vầng sáng tím/teal, mây mềm, cột viền sáng, chim bảng màu navy (vẫn vẽ pixel trong canvas). Khung bo mềm, glow.
+- Số điểm: Press Start 2P ở Pixel, tabular-nums ở Navy. Câu tiếng Việt không dùng Press Start 2P. Không dùng emoji; icon (trái tim, fullscreen, chim, pause) vẽ bằng SVG rect.
+
+## 10. ÂM THANH, ĐIỂM, LƯU TRỮ
+- Mở rộng `lib/sfx.ts` (8-bit, Web Audio, tôn trọng nút bật/tắt): vỗ cánh (giới hạn tần suất), vượt cột, va chạm, nảy đất, mất mạng, game over. AudioContext chỉ khởi tạo sau tương tác đầu tiên.
+- Điểm = số cột đã vượt. Điểm cao lưu localStorage với KEY RIÊNG của chế độ này, bọc try/catch. Lần này khi chơi bằng Space thì ghi rõ trên màn hình "CHẾ ĐỘ THỬ (SPACE)" và KHÔNG lưu điểm cao.
+- Debug (`?debug=1`): hiển thị FPS, `vy`, tốc độ cuộn, trạng thái Space.
+
+## 11. YÊU CẦU CHUNG
+- Hiệu năng: không tạo object mới mỗi frame, tái sử dụng mảng hạt và giới hạn số hạt.
+- Cleanup khi thoát chế độ/unmount: hủy rAF, clear timer, gỡ listener (resize, keydown, fullscreenchange, visibilitychange).
+- Responsive: laptop thì khung 16:9 cạnh sidebar; điện thoại ngang thì khung đầy màn hình; không tràn ngang, dùng `100dvh`.
+- Phím: Space/Enter bắt đầu và điều khiển, P pause, F fullscreen, M tắt âm. `:focus-visible` rõ cho mọi nút.
+
+## 12. ĐẦU RA
+- File gợi ý: `components/Sidebar.tsx`, `components/BirdGame.tsx`, `components/FullscreenButton.tsx`, `hooks/useFullscreen.ts`, `hooks/useBirdGameLoop.ts`, `lib/birdSprites.ts`, `lib/pillars.ts`; mở rộng `config.ts` và `lib/sfx.ts`.
+- Cuối cùng liệt kê: các file đã đổi/thêm, cách chỉnh độ khó (GRAVITY, FLAP_THRUST, PILLAR_SPACING), nơi gắn `onPillarPassed` và khung camera/meme placeholder cho lần 2. Xác nhận chế độ cũ và hai theme vẫn chạy bình thường.

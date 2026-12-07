@@ -1,25 +1,49 @@
 import React, { useState } from 'react';
-import { MEMES } from '../config';
-import { sfx } from '../lib/sfx';
+import {
+  MEMES,
+  resolveMemeAccent,
+  resolveMemeDifficulty,
+} from '../config';
 import type { TeachableModelState } from '../hooks/useTeachableModel';
-import type { HighScoreData, MemeItem } from '../types';
+import { sfx } from '../lib/sfx';
+import type { HighScoreData, MemeDifficulty, MemeItem, ThemeName } from '../types';
 import { PixelButton } from './PixelButton';
 import { PixelCheckIcon, PixelWarningIcon } from './PixelIcons';
+import { useTheme } from './ThemeProvider';
 
 interface MemeSelectProps {
   highScores: HighScoreData;
   modelState: TeachableModelState;
+  selectedMemeId?: string | null;
   onSelectMeme: (meme: MemeItem) => void;
 }
 
 interface MemeCardProps {
   meme: MemeItem;
+  index: number;
+  theme: ThemeName;
   isCleared: boolean;
+  isSelected: boolean;
   onSelect: (meme: MemeItem) => void;
 }
 
-const MemeCard: React.FC<MemeCardProps> = ({ meme, isCleared, onSelect }) => {
+const DIFFICULTY_PILL_CLASSES: Record<MemeDifficulty, string> = {
+  Easy: 'bg-[#34D3A0]/15 text-[#34D3A0] border-[#34D3A0]/50',
+  Normal: 'bg-[#62B6F7]/15 text-[#62B6F7] border-[#62B6F7]/50',
+  Hard: 'bg-[#FF4D4D]/15 text-[#FF4D4D] border-[#FF4D4D]/50',
+};
+
+const MemeCard: React.FC<MemeCardProps> = ({
+  meme,
+  index,
+  theme,
+  isCleared,
+  isSelected,
+  onSelect,
+}) => {
   const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
+  const accentStyle = resolveMemeAccent(meme, index, theme);
+  const difficulty = resolveMemeDifficulty(meme);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (window.innerWidth < 768) return;
@@ -28,8 +52,8 @@ const MemeCard: React.FC<MemeCardProps> = ({ meme, isCleared, onSelect }) => {
     const x = (e.clientX - rect.left) / rect.width - 0.5;
     const y = (e.clientY - rect.top) / rect.height - 0.5;
     setTilt({
-      rx: -y * 10,
-      ry: x * 10,
+      rx: -y * 9,
+      ry: x * 9,
     });
   };
 
@@ -40,48 +64,86 @@ const MemeCard: React.FC<MemeCardProps> = ({ meme, isCleared, onSelect }) => {
   return (
     <button
       type="button"
+      data-selected={isSelected || isCleared ? 'true' : 'false'}
       onClick={() => {
         sfx.playSelect();
         onSelect(meme);
       }}
       onMouseMove={handleMouseMove}
       onMouseLeave={resetTilt}
-      style={{
-        transform: `perspective(700px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-      }}
+      style={
+        {
+          transform: `perspective(750px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+          '--card-accent': accentStyle.border,
+          '--card-glow': accentStyle.glow,
+          '--card-glow-strong': accentStyle.glowStrong,
+        } as React.CSSProperties
+      }
       className={[
-        'group text-left p-4 flex flex-col gap-3 cursor-pointer transition-transform duration-150',
-        'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#4dd0e1]',
-        'hover:-translate-y-1 active:translate-y-0.5',
-        isCleared ? 'pixel-box-green' : 'pixel-box',
+        'theme-card group text-left p-4 flex flex-col gap-3 cursor-pointer transition-transform duration-150',
+        'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
+        theme === 'pixel'
+          ? 'hover:-translate-y-1 active:translate-x-[3px] active:translate-y-[4px] active:shadow-none'
+          : 'hover:-translate-y-1 active:translate-y-0.5',
       ].join(' ')}
     >
-      {/* Pixel Art Frame */}
-      <div className="relative w-full aspect-square bg-[#120a24] border-4 border-t-[#090414] border-l-[#090414] border-r-[#5941ab] border-b-[#6c53c2] p-3 flex items-center justify-center overflow-hidden">
+      {/* Top Row: Difficulty Pill + Cleared Status */}
+      <div className="flex items-center justify-between gap-2 w-full">
+        <span
+          className={[
+            'theme-pill font-display font-bold text-[11px] uppercase tracking-[0.06em] px-2.5 py-0.5 border',
+            DIFFICULTY_PILL_CLASSES[difficulty],
+          ].join(' ')}
+        >
+          {difficulty}
+        </span>
+
+        {isCleared && (
+          <span className="inline-flex items-center gap-1 font-display font-bold text-xs text-[var(--accent-success)]">
+            <PixelCheckIcon size={15} />
+            <span>ĐẠT</span>
+          </span>
+        )}
+      </div>
+
+      {/* Artwork Frame */}
+      <div
+        className={[
+          'relative w-full aspect-square p-3 flex items-center justify-center overflow-hidden',
+          'bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-card)-4px)]',
+        ].join(' ')}
+      >
         <img
           src={meme.image}
           alt={meme.label}
           className="w-full h-full object-contain pixelated transition-transform duration-150 group-hover:scale-105"
         />
-        {isCleared && (
+
+        {/* Subtle Scanline Overlay on Unselected/Uncleared Cards in Pixel Theme */}
+        {theme === 'pixel' && !isCleared && !isSelected && (
           <div
-            className="absolute top-2 right-2 bg-[#120a24] p-1 border-2 border-[#3ddc84] shadow-[2px_2px_0_#000]"
-            title="Đã đạt meme này"
-          >
-            <PixelCheckIcon size={18} />
-          </div>
+            className="pixel-scanlines absolute inset-0 pointer-events-none"
+            aria-hidden="true"
+          />
         )}
       </div>
 
-      {/* Label & Unboxed Metadata */}
-      <div className="flex flex-col gap-1">
-        <h2 className="font-pixel text-xs sm:text-sm text-[#ffd23f] leading-snug">
+      {/* Meme Label & Hint */}
+      <div className="flex flex-col gap-1.5">
+        <h2
+          className={[
+            'font-display font-bold text-base sm:text-lg leading-snug transition-colors',
+            theme === 'pixel' && (isSelected || isCleared)
+              ? 'bg-[#E8C27A] text-[#070A15] px-2 py-0.5 rounded-[5px] border-2 border-[#070A15] inline-block w-fit'
+              : 'text-[var(--text-primary)]',
+          ].join(' ')}
+        >
           {meme.label}
         </h2>
-        <p className="font-vt text-lg text-[#b8aee0] leading-tight">
+        <p className="font-body font-medium text-sm text-[var(--text-secondary)] leading-snug">
           {meme.hint}
         </p>
-        <p className="font-vt text-base text-[#4dd0e1] mt-1">
+        <p className="font-body font-semibold text-xs text-[var(--accent-info)] mt-0.5">
           Lớp: {meme.className}
         </p>
       </div>
@@ -92,40 +154,46 @@ const MemeCard: React.FC<MemeCardProps> = ({ meme, isCleared, onSelect }) => {
 export const MemeSelect: React.FC<MemeSelectProps> = ({
   highScores,
   modelState,
+  selectedMemeId = null,
   onSelectMeme,
 }) => {
+  const { theme } = useTheme();
+
   return (
     <section className="relative z-10 max-w-6xl mx-auto px-4 py-6 sm:py-8">
       <div className="text-center mb-6 sm:mb-8">
-        <h1 className="font-pixel text-xl sm:text-3xl text-[#ffd23f] pixel-title-3d mb-3">
+        <h1 className="font-display font-extrabold text-2xl sm:text-4xl text-[var(--text-primary)] mb-2">
           CHỌN MEME MỤC TIÊU
         </h1>
-        <p className="font-vt text-xl sm:text-2xl text-[#f8f7ff]">
-          Bấm vào một thẻ meme để bật camera và bắt đầu thử thách 30 giây
+        <p className="font-body font-semibold text-base sm:text-lg text-[var(--text-secondary)]">
+          Bấm vào một thẻ meme để bật camera và bắt đầu thử thách{' '}
+          <span className="font-numeric text-xs sm:text-sm text-[var(--accent-primary)]">
+            30s
+          </span>
         </p>
       </div>
 
-      {/* Friendly Model Alert Banner when MODEL_URL is missing, placeholder, or failed */}
+      {/* Friendly Model Alert Banner */}
       {modelState.errorCode && (
-        <div className="pixel-box-yellow p-4 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="theme-alert p-4 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
-            <PixelWarningIcon size={26} className="mt-0.5" />
+            <PixelWarningIcon size={24} className="mt-0.5" />
             <div>
-              <p className="font-pixel text-[11px] sm:text-xs text-[#ffd23f] mb-1">
+              <p className="font-display font-bold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
                 {modelState.errorCode === 'PLACEHOLDER_URL'
                   ? 'CHƯA CẤU HÌNH MODEL_URL'
                   : modelState.errorCode === 'LOCAL_MODEL_MISSING'
                     ? 'CHƯA CÓ FILE TRONG public/model/'
                     : 'CẢNH BÁO TẢI MODEL'}
               </p>
-              <p className="font-vt text-lg sm:text-xl text-[#f8f7ff] leading-snug">
+              <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] leading-snug">
                 {modelState.errorMessage}
               </p>
             </div>
           </div>
           {modelState.errorCode !== 'PLACEHOLDER_URL' && (
             <PixelButton
-              variant="cyan"
+              variant="primary"
               size="sm"
               onClick={() => {
                 void modelState.retryLoad();
@@ -137,17 +205,17 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
         </div>
       )}
 
-      {/* Label Mismatch Warning when local/custom model has different class names */}
+      {/* Label Mismatch Warning */}
       {!modelState.errorCode &&
         modelState.modelLabels.length > 0 &&
         MEMES.some((m) => !modelState.modelLabels.includes(m.className)) && (
-          <div className="pixel-box-yellow p-4 mb-6 flex items-start gap-3">
+          <div className="theme-alert p-4 mb-6 flex items-start gap-3">
             <PixelWarningIcon size={24} className="mt-0.5" />
             <div>
-              <p className="font-pixel text-[11px] sm:text-xs text-[#ffd23f] mb-1">
+              <p className="font-display font-bold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
                 LƯU Ý TÊN LỚP MODEL
               </p>
-              <p className="font-vt text-lg sm:text-xl text-[#f8f7ff] leading-snug">
+              <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] leading-snug">
                 Model đã nạp có các lớp: {modelState.modelLabels.join(', ')}. Hãy đảm bảo `className` trong src/config.ts khớp chính xác với tên lớp trong model của bạn.
               </p>
             </div>
@@ -156,11 +224,14 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
 
       {/* Meme Card Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {MEMES.map((meme) => (
+        {MEMES.map((meme, index) => (
           <MemeCard
             key={meme.id}
             meme={meme}
+            index={index}
+            theme={theme}
             isCleared={highScores.clearedMemeIds.includes(meme.id)}
+            isSelected={selectedMemeId === meme.id}
             onSelect={onSelectMeme}
           />
         ))}

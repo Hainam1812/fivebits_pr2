@@ -1,6 +1,7 @@
 class RetroSoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private lastFlapAt = 0;
 
   private getContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
@@ -98,6 +99,44 @@ class RetroSoundEngine {
     const notes = [392.0, 369.99, 349.23, 293.66];
     notes.forEach((freq, idx) => {
       this.playTone(freq, idx === 3 ? 0.34 : 0.14, 'sawtooth', 0.07, idx * 0.13);
+    });
+  }
+
+  // --- Meme Bird 8-bit SFX ---
+  public playFlap(): void {
+    const now = performance.now();
+    if (now - this.lastFlapAt < 140) return;
+    this.lastFlapAt = now;
+    this.playTone(420, 0.05, 'square', 0.045, 0);
+    this.playTone(580, 0.05, 'square', 0.04, 0.025);
+  }
+
+  public playScore(score = 1): void {
+    const step = Math.min(12, Math.max(0, score - 1));
+    const factor = Math.pow(2, step / 24);
+    this.playTone(987.77 * factor, 0.065, 'square', 0.065, 0);
+    this.playTone(1318.51 * factor, 0.13, 'square', 0.07, 0.055);
+  }
+
+  public playCollision(): void {
+    this.playTone(170, 0.09, 'sawtooth', 0.09, 0);
+    this.playTone(95, 0.12, 'square', 0.08, 0.04);
+  }
+
+  public playGroundBounce(): void {
+    this.playTone(150, 0.07, 'triangle', 0.07, 0);
+    this.playTone(110, 0.07, 'triangle', 0.05, 0.04);
+  }
+
+  public playLoseLife(): void {
+    this.playTone(329.63, 0.09, 'square', 0.07, 0);
+    this.playTone(220.0, 0.14, 'square', 0.07, 0.08);
+  }
+
+  public playBirdGameOver(): void {
+    const notes = [440.0, 392.0, 349.23, 261.63];
+    notes.forEach((freq, idx) => {
+      this.playTone(freq, idx === 3 ? 0.36 : 0.13, 'sawtooth', 0.075, idx * 0.12);
     });
   }
 }

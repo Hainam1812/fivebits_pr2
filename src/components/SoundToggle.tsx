@@ -20,7 +20,7 @@ export const SoundToggle: React.FC<SoundToggleProps> = ({ muted, onToggle }) => 
 
   return (
     <PixelButton
-      variant={muted ? 'purple' : 'cyan'}
+      variant="outline"
       size="sm"
       silent
       onClick={handlePress}

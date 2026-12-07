@@ -1,0 +1,90 @@
+/* ============================================================================
+ * MEME MIMIC Dual-Theme Design Tokens
+ * Themes: "pixel" (Midnight & Champagne - Soft Pixel) | "navy" (Navy Classic)
+ * To add a new theme: add a [data-theme="your-theme"] block defining the CSS variables below.
+ * ============================================================================ */
+
+:root,
+[data-theme="pixel"] {
+  /* Fonts */
+  --font-display: "Pixelify Sans", "Nunito", "Be Vietnam Pro", sans-serif;
+  --font-numeric: "Press Start 2P", monospace;
+  --font-body: "Nunito", "Be Vietnam Pro", sans-serif;
+
+  /* Core Surfaces & Ink */
+  --bg-canvas: #0c1020;
+  --bg-header: #0c1020;
+  --bg-surface: #161b33;
+  --bg-surface-alt: #1f2650;
+  --border-ink: #070a15;
+  --border-subtle: #070a15;
+
+  /* Typography Colors */
+  --text-primary: #f3efe6;
+  --text-secondary: #9aa0bd;
+  --text-muted: #8e93ad;
+  --text-on-accent: #070a15;
+
+  /* Role Colors */
+  --accent-primary: #e8c27a;
+  --accent-success: #34d3a0;
+  --accent-info: #62b6f7;
+  --accent-special: #a99bff;
+  --accent-warn: #ff8c6b;
+  --accent-danger: #ff4d4d;
+
+  /* Geometry & Hard Shadows (Soft Pixel: NO blur, NO glow) */
+  --radius-panel: 10px;
+  --radius-card: 8px;
+  --radius-control: 8px;
+  --radius-pill: 6px;
+  --border-width-card: 3px;
+  --border-width-sm: 2px;
+  --shadow-card: 4px 6px 0 #070a15;
+  --shadow-sm: 3px 4px 0 #070a15;
+  --shadow-btn: 3px 4px 0 #070a15;
+  --shadow-btn-hover: 4px 5px 0 #070a15;
+  --shadow-btn-active: 0px 0px 0 #070a15;
+}
+
+[data-theme="navy"] {
+  /* Fonts */
+  --font-display: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif;
+  --font-numeric: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif;
+  --font-body: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif;
+
+  /* Core Surfaces & Borders */
+  --bg-canvas: #0b1126;
+  --bg-header: rgba(12, 18, 39, 0.85);
+  --bg-surface: #12183a;
+  --bg-surface-alt: #151b37;
+  --border-ink: rgba(148, 163, 255, 0.18);
+  --border-subtle: rgba(148, 163, 255, 0.14);
+
+  /* Typography Colors */
+  --text-primary: #f1f4ff;
+  --text-secondary: #9aa3c7;
+  --text-muted: #8b95bc;
+  --text-on-accent: #081226;
+
+  /* Role Colors */
+  --accent-primary: #fbbf24;
+  --accent-success: #34d399;
+  --accent-info: #3b82f6;
+  --accent-special: #c084fc;
+  --accent-warn: #fb923c;
+  --accent-danger: #ff4d4d;
+
+  /* Geometry & Soft Shadows */
+  --radius-panel: 24px;
+  --radius-card: 18px;
+  --radius-control: 12px;
+  --radius-pill: 9999px;
+  --border-width-card: 1.5px;
+  --border-width-sm: 1px;
+  --shadow-card: 0 8px 30px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.25);
+  --shadow-btn: 0 6px 20px rgba(15, 23, 42, 0.45);
+  --shadow-btn-hover: 0 10px 24px rgba(15, 23, 42, 0.55);
+  --shadow-btn-active: 0 2px 8px rgba(15, 23, 42, 0.4);
+}

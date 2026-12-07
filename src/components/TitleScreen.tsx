@@ -1,8 +1,9 @@
 import React from 'react';
-import type { HighScoreData } from '../types';
 import { MEMES } from '../config';
+import type { HighScoreData } from '../types';
 import { PixelButton } from './PixelButton';
 import { PixelTrophyIcon } from './PixelIcons';
+import { useTheme } from './ThemeProvider';
 
 interface TitleScreenProps {
   highScores: HighScoreData;
@@ -10,55 +11,85 @@ interface TitleScreenProps {
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({ highScores, onStart }) => {
-  const clearedCount = highScores.clearedMemeIds.length;
+  const { theme } = useTheme();
+  const clearedCount = highScores.clearedMemeIds.filter((id) =>
+    MEMES.some((m) => m.id === id)
+  ).length;
 
   return (
     <section className="relative z-10 flex flex-col items-center justify-center min-h-[calc(100vh-88px)] px-4 py-8 text-center">
       <div className="w-full max-w-2xl flex flex-col items-center">
-        {/* Retro Arcade Kicker */}
-        <p className="font-vt text-xl sm:text-2xl text-[#4dd0e1] tracking-widest mb-4">
-          CAMERA AI CHALLENGE · 30S
+        {/* Kicker / Tagline */}
+        <p
+          className={[
+            'mb-4',
+            theme === 'pixel'
+              ? 'font-numeric text-[10px] sm:text-xs text-[var(--accent-info)] tracking-widest'
+              : 'font-display font-bold text-xs sm:text-sm text-[#C4B5FD] uppercase tracking-[0.08em]',
+          ].join(' ')}
+        >
+          {theme === 'pixel'
+            ? 'CAMERA AI · 30S CHALLENGE'
+            : 'NHẬN DIỆN BIỂU CẢM & CỬ CHỈ THỜI GIAN THỰC'}
         </p>
 
-        {/* 3D Extruded Pixel Title */}
-        <div className="pixel-box px-6 py-8 sm:px-12 sm:py-10 mb-8 w-full">
-          <h1 className="font-pixel text-3xl sm:text-5xl md:text-6xl text-[#ffd23f] leading-tight tracking-wider pixel-title-3d select-none">
-            MEME
-            <br />
-            MIMIC
+        {/* Main Hero Card */}
+        <div
+          className={[
+            'theme-panel px-6 py-8 sm:px-12 sm:py-10 mb-8 w-full',
+            theme === 'pixel' ? '!border-[#E8C27A]' : '',
+          ].join(' ')}
+        >
+          <h1 className="hero-logo-text text-5xl sm:text-6xl md:text-7xl font-bold leading-none tracking-tight select-none">
+            MEME MIMIC
           </h1>
-          <p className="font-vt text-xl sm:text-2xl text-[#f8f7ff] mt-6 max-w-lg mx-auto leading-snug">
-            Bắt chước biểu cảm meme trước camera trong 30 giây. Giữ độ giống từ 75% trở lên qua 3 nhịp liên tiếp để chiến thắng!
+          <p className="font-body font-semibold text-base sm:text-lg text-[var(--text-secondary)] mt-5 max-w-lg mx-auto leading-relaxed">
+            Bắt chước biểu cảm và cử chỉ meme trước camera trong 30 giây. Giữ độ giống từ{' '}
+            <span className="font-numeric text-xs sm:text-sm text-[var(--accent-primary)]">
+              75%
+            </span>{' '}
+            trở lên qua 3 nhịp liên tiếp để chiến thắng!
           </p>
         </div>
 
-        {/* Blinking Press Start */}
-        <p className="font-pixel text-xs sm:text-sm text-[#3ddc84] tracking-widest mb-5 animate-pixel-blink">
-          PRESS START
-        </p>
+        {/* Blinking PRESS START in Pixel; Subtle Tagline in Navy */}
+        {theme === 'pixel' ? (
+          <p className="font-numeric text-xs sm:text-sm text-[var(--accent-success)] tracking-widest mb-5 animate-pixel-blink">
+            PRESS START
+          </p>
+        ) : (
+          <p className="font-display font-semibold text-xs uppercase tracking-[0.08em] text-[#C4B5FD] mb-4">
+            SẴN SÀNG THỬ THÁCH 30 GIÂY
+          </p>
+        )}
 
-        {/* Primary Action */}
-        <PixelButton variant="yellow" size="lg" onClick={onStart}>
+        {/* Primary CTA */}
+        <PixelButton variant="start" size="lg" onClick={onStart}>
           START
         </PixelButton>
 
         {/* High Score Summary (Unboxed clean metadata) */}
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-lg sm:text-xl text-[#b8aee0] font-vt">
-          <span className="inline-flex items-center gap-2 text-[#ffd23f]">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-sm sm:text-base text-[var(--text-secondary)] font-body font-semibold">
+          <span className="inline-flex items-center gap-2 text-[var(--accent-primary)]">
             <PixelTrophyIcon size={18} />
-            ĐÃ CHINH PHỤC: {clearedCount}/{MEMES.length}
+            <span>ĐÃ CHINH PHỤC:</span>
+            <span className="font-numeric text-xs sm:text-sm">
+              {clearedCount}/{MEMES.length}
+            </span>
           </span>
           <span aria-hidden="true">·</span>
-          <span className="tabular-nums">
-            KỶ LỤC NHANH NHẤT:{' '}
-            {highScores.fastestWinSeconds !== null
-              ? `${highScores.fastestWinSeconds.toFixed(1)}s`
-              : '--'}
+          <span className="inline-flex items-center gap-2">
+            <span>KỶ LỤC NHANH NHẤT:</span>
+            <span className="font-numeric text-xs sm:text-sm text-[var(--text-primary)]">
+              {highScores.fastestWinSeconds !== null
+                ? `${highScores.fastestWinSeconds.toFixed(1)}s`
+                : '--'}
+            </span>
           </span>
         </div>
 
         {/* Privacy Notice */}
-        <p className="mt-10 font-vt text-base sm:text-lg text-[#b8aee0] max-w-md leading-snug">
+        <p className="mt-8 font-body font-medium text-sm sm:text-base text-[var(--text-muted)] max-w-md leading-relaxed">
           Mọi xử lý chạy trên trình duyệt, không lưu hay gửi ảnh/video của bạn đi đâu cả.
         </p>
       </div>

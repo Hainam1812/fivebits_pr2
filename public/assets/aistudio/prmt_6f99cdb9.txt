@@ -1,0 +1,91 @@
+Hãy CHỈNH SỬA GIAO DIỆN của app "MEME MIMIC" hiện có theo hệ thiết kế bên dưới. Đây là một nhiệm vụ restyle: GIỮ NGUYÊN toàn bộ logic game (Teachable Machine, camera, đếm ngược 30s, THRESHOLD, STABLE_FRAMES, màn hình Title → Chọn meme → Chơi → Kết quả, debug mode, localStorage, âm thanh, xử lý lỗi, cleanup). Không đổi tên hàm/hook, không đổi cấu trúc dữ liệu cũ (chỉ được thêm trường mới). Không thêm tính năng quest/XP/giỏ hàng; chỉ mượn ngôn ngữ thiết kế.
+
+## 1. TỔNG QUAN
+App có HAI THEME chuyển đổi được, cùng bố cục và chức năng, chỉ khác cách trình bày:
+- **Pixel** (mặc định): "Midnight & Champagne – Soft Pixel". Vui tươi, retro nhưng hiện đại và sang trọng. Thay thế hoàn toàn phong cách pixel 3D nặng bevel trước đây.
+- **Navy Classic**: xanh navy mềm, hiện đại kiểu SaaS/game dashboard.
+
+Nguyên tắc chung: mỗi màu có một vai trò cố định, chữ luôn đọc rõ, trang trí chỉ nằm ở rìa và không che nội dung.
+
+## 2. CƠ CHẾ ĐỔI THEME
+- Toàn bộ màu, font, bo góc, bóng đổ khai báo bằng CSS variables theo `[data-theme="pixel"]` và `[data-theme="navy"]` trên thẻ `<html>`. Component dùng chung một bộ, không nhân đôi code.
+- Lưu lựa chọn vào localStorage (bọc try/catch, lỗi thì giữ trong state). Mặc định là "pixel".
+- Công tắc đổi giao diện đặt ở header (góc phải) và hiển thị ở mọi màn hình. Trạng thái game (meme đang chọn, điểm cao) giữ nguyên khi đổi theme, kể cả giữa lượt chơi (không được reset vòng chơi, không làm camera tắt).
+- Đổi theme không gây dịch chuyển bố cục (layout shift).
+
+## 3. THEME PIXEL – "Midnight & Champagne – Soft Pixel"
+Cảm giác: game indie hiện đại, nền đêm, vàng champagne làm điểm nhấn, viền cứng và bóng đổ cứng.
+
+**Font (3 lớp, Google Fonts, luôn có fallback)**
+- Display: **Pixelify Sans** cho tiêu đề, tên meme, nhãn nút, tab, menu.
+- Số: **Press Start 2P** CHỈ cho số và chữ Latin ngắn (đồng hồ 30, "75%", "LV", "PRESS START", điểm). Font này KHÔNG hỗ trợ dấu tiếng Việt, tuyệt đối không dùng cho câu tiếng Việt.
+- Thân bài: **Nunito** (dự phòng Be Vietnam Pro) cho mô tả, thông báo lỗi, chú thích.
+
+**Màu nền và chữ**
+- Nền `#0C1020`, panel `#161B33`, panel phụ `#1F2650`, viền/ink `#070A15`.
+- Chữ `#F3EFE6`, chữ phụ `#9AA0BD`, trạng thái khóa `#8E93AD`.
+
+**Màu vai trò**
+- Vàng champagne `#E8C27A`: CTA chính, viền hero, số quan trọng.
+- Xanh ngọc `#34D3A0`: thành công/ĐẠT, thanh độ giống.
+- Xanh trời `#62B6F7`: thông tin.
+- Tím oải hương `#A99BFF`: đặc biệt.
+- San hô `#FF8C6B`: cảnh báo nhẹ.
+- Thất bại dùng đỏ `#FF4D4D`.
+
+**Khung "soft pixel"**
+- Bo nhẹ 6–10px; viền cứng 3px (thành phần nhỏ 2px); bóng đổ cứng lệch xuống `4px 6px 0 #070A15`; KHÔNG blur, KHÔNG glow. Bỏ kiểu bevel sáng/tối nhiều lớp của bản cũ.
+- Nút chính: vàng phẳng, viền ink, nhấn xuống 4px như nút arcade (translate + giảm bóng). Nút phụ: viền outline. Tab/lựa chọn đang chọn: nền vàng.
+- Thanh độ giống (HP bar) **chia ô** kiểu thanh XP, màu xanh ngọc, có vạch ngưỡng 75% màu vàng.
+- Thẻ meme chưa chọn/khóa: phủ lưới scanline mờ.
+
+**Nền trang trí (CHỈ ở Pixel)**
+- Cảnh nền cố định: sao nhấp nháy, trăng lưỡi liềm, đồi pixel, vài cây và cột đèn, đom đóm, một chú mèo pixel đi ngang đáy trang.
+- Đồ vật pixel ngẫu nhiên nằm SAU các card, lộ ra ở khe hở: sách, bút chì, cốc cà phê, bóng đèn, mũ tốt nghiệp, bàn phím, micro, tai nghe, laptop, balo. Vẽ bằng SVG rect pixel (không ảnh ngoài).
+- Tương tác: bấm bất kỳ đâu bắn hạt pixel nhỏ; bấm vào đồ vật thì nó nhảy kèm câu thoại vui ngắn (thuần hiệu ứng); card lún xuống khi nhấn.
+- Giữ hiệu ứng nghiêng 3D nhẹ theo chuột cho thẻ meme và khung camera (giảm/tắt trên mobile).
+- Không để trang trí chạy đè lên khung camera hay chữ.
+
+## 4. THEME NAVY CLASSIC
+Cảm giác: nền navy rất tối có vầng sáng tím/teal mờ, card bo mềm viền sáng và glow, nút gradient, chữ sans hiện đại. KHÔNG dùng font pixel, KHÔNG có lớp trang trí pixel, KHÔNG có hạt pixel khi bấm.
+
+**Font:** Plus Jakarta Sans (dự phòng Be Vietnam Pro, Inter). Tiêu đề weight 800; tên meme 700; thân bài 500–600. Nhãn nhỏ viết hoa, giãn chữ 0.06–0.08em. Số dùng `tabular-nums`. Logo "MEME MIMIC" tô gradient chữ xanh trời → vàng nhạt, tagline màu tím nhạt.
+
+**Màu nền và chữ**
+- Nền `#0B1126`, sidebar/header `#0C1227`–`#0D1026`, panel `#12183A`–`#151B37`.
+- Viền `rgba(148,163,255,.18)`, chữ `#F1F4FF`, chữ phụ `#9AA3C7`.
+- Vầng sáng nền: tím `rgba(139,92,246,.14)` góc trên-trái, teal `rgba(20,184,166,.10)` góc dưới-phải.
+
+**Nút**
+- Nút START/bắt đầu: gradient teal→xanh dương `#14B8A6 → #0EA5E9`.
+- Nút chính khác: gradient tím `#6366F1 → #8B5CF6`.
+- Nút nhấn mạnh (ví dụ "CHƠI LẠI"): vàng đặc `#FBBF24`, chữ tối.
+
+**Khung:** card bo 18–20px (khung chính 24–28px), viền 1–2px, bóng mềm `0 8px 30px rgba(0,0,0,.35)`. Pill bo tròn. Thanh độ giống là thanh tiến độ gradient mượt (teal→xanh trời), vạch ngưỡng 75% màu vàng.
+
+## 5. MÀU THEO MEME (thay cho "màu theo danh mục quest")
+- Thêm trường tùy chọn `accent` và `difficulty` ("Easy" | "Normal" | "Hard") vào mỗi phần tử của `MEMES` trong config.ts, có giá trị mặc định nếu thiếu. Gán xoay vòng cho 4 meme mẫu.
+- Bảng màu accent cho thẻ meme:
+  - Pixel: `#34D3A0`, `#FF8C6B`, `#62B6F7`, `#A99BFF`, `#2DD4E6`, `#FF6B81`, `#E879D9`, `#E8C27A`. Dùng làm màu viền khung thẻ meme.
+  - Navy: viền 1.5–2px kèm glow cùng màu: xanh lá `#34D399`, tím→hồng `#C084FC→#EC4899`, xanh dương `#3B82F6`, san hô–cam `#FB7185/#FB923C`, vàng hổ phách `#FBBF24`.
+- Pill độ khó trên thẻ meme: Easy xanh lá, Normal xanh trời, Hard đỏ. Chỉ là nhãn hiển thị, không đổi THRESHOLD trừ khi tôi yêu cầu sau.
+
+## 6. ÁP DỤNG LÊN CÁC MÀN HÌNH
+- **Title:** logo "MEME MIMIC" (Pixel: Pixelify Sans lớn, viền ink + bóng cứng vàng; Navy: gradient chữ), nút START, chữ "PRESS START" nhấp nháy (chỉ Pixel; Navy dùng tagline), giữ chú thích quyền riêng tư.
+- **Chọn meme:** lưới thẻ theo màu accent, pill độ khó, thẻ được chọn nổi bật (Pixel: nền vàng ở nhãn; Navy: glow mạnh hơn).
+- **Chơi:** khung TARGET MEME, khung camera, đồng hồ 30s (vàng khi ≤10s, đỏ và rung nhẹ khi ≤5s), thanh độ giống theo từng theme như mục 3–4. Đếm ngược "3-2-1-GO!" cũng theo theme.
+- **Kết quả:**
+  - Pixel: tick xanh / X đỏ vẽ bằng pixel (SVG rect), animation nảy, pixel confetti khi thắng, rung màn hình khi thua.
+  - Navy: tick/X vẽ bằng SVG nét mềm bo tròn trong vòng tròn có glow xanh lá/đỏ, animation phóng to nhẹ, confetti hạt tròn hoặc vầng sáng thay vì pixel.
+  - Cả hai: KHÔNG dùng emoji hay ký tự Unicode cho tick/X.
+- **Thông báo lỗi và loading:** viết theo giọng game thân thiện, khung theo theme (Pixel: thanh loading chia ô; Navy: thanh gradient).
+
+## 7. TRUY CẬP VÀ HIỆU NĂNG
+- Tương phản đạt WCAG AA ở cả hai theme; có `:focus-visible` rõ ràng cho nút và thẻ.
+- Tôn trọng `prefers-reduced-motion`: tắt nghiêng 3D, hạt, mèo, sao nhấp nháy, rung màn hình.
+- Trang trí nền dùng `pointer-events: none`, tối ưu để không làm giật khi chạy camera và model trên điện thoại (ưu tiên CSS animation, giới hạn số phần tử).
+- Responsive: điện thoại dọc xếp chồng, laptop hai cột, không tràn ngang.
+
+## 8. ĐẦU RA
+- Cập nhật code hiện có, chỉ sửa phần giao diện và thêm component cần thiết (ví dụ `ThemeProvider`/`ThemeToggle`, `PixelBackground`, `themes.css`).
+- Cuối cùng liệt kê ngắn gọn: các file đã đổi/thêm, và cách thêm theme hoặc đổi màu sau này. Xác nhận logic game không bị ảnh hưởng.

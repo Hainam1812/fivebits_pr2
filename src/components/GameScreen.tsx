@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   GAME_SECONDS,
+  MEMES,
   PREDICT_INTERVAL_MS,
   STABLE_FRAMES,
   THRESHOLD,
+  resolveMemeAccent,
+  resolveMemeDifficulty,
 } from '../config';
 import { useCountdown } from '../hooks/useCountdown';
 import type { TeachableModelState } from '../hooks/useTeachableModel';
@@ -11,6 +14,7 @@ import { sfx } from '../lib/sfx';
 import type {
   CameraErrorCode,
   GameResult,
+  MemeDifficulty,
   MemeItem,
   PredictionResult,
 } from '../types';
@@ -18,6 +22,13 @@ import { PixelBar } from './PixelBar';
 import { PixelButton } from './PixelButton';
 import { PixelCameraIcon, PixelWarningIcon } from './PixelIcons';
 import { ResultOverlay } from './ResultOverlay';
+import { useTheme } from './ThemeProvider';
+
+const DIFFICULTY_PILL_CLASSES: Record<MemeDifficulty, string> = {
+  Easy: 'bg-[#34D3A0]/15 text-[#34D3A0] border-[#34D3A0]/50',
+  Normal: 'bg-[#62B6F7]/15 text-[#62B6F7] border-[#62B6F7]/50',
+  Hard: 'bg-[#FF4D4D]/15 text-[#FF4D4D] border-[#FF4D4D]/50',
+};
 
 declare const tmImage: any;
 
@@ -36,6 +47,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onWin,
   onChangeMeme,
 }) => {
+  const { theme } = useTheme();
   const [roundKey, setRoundKey] = useState(0);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<CameraErrorCode>(null);
@@ -333,15 +345,22 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const isLowWarn = remainingSeconds <= 10 && remainingSeconds > 5;
   const isCriticalWarn = remainingSeconds <= 5 && isPlayingTimer;
 
+  const memeIndex = Math.max(
+    0,
+    MEMES.findIndex((m) => m.id === meme.id)
+  );
+  const accentStyle = resolveMemeAccent(meme, memeIndex, theme);
+  const difficulty = resolveMemeDifficulty(meme);
+
   return (
     <section className="relative z-10 max-w-6xl mx-auto px-4 py-4 sm:py-6">
       {/* Model Loading Screen */}
       {modelState.isLoading && (
-        <div className="pixel-box p-6 sm:p-10 max-w-xl mx-auto my-8 text-center flex flex-col items-center gap-5">
-          <p className="font-pixel text-sm sm:text-base text-[#ffd23f]">
+        <div className="theme-panel p-6 sm:p-10 max-w-xl mx-auto my-8 text-center flex flex-col items-center gap-5">
+          <p className="font-display font-bold text-lg sm:text-xl text-[var(--accent-primary)]">
             ĐANG TẢI MODEL...
           </p>
-          <p className="font-vt text-xl text-[#b8aee0]">
+          <p className="font-body font-medium text-base text-[var(--text-secondary)]">
             Đang nạp mạng nơ-ron Teachable Machine vào trình duyệt
           </p>
           <PixelBar
@@ -355,29 +374,29 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
       {/* Friendly Model Error Notice (non-blocking so full Game UI remains visible) */}
       {!modelState.isLoading && modelState.errorCode && (
-        <div className="pixel-box-yellow p-4 mb-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="theme-alert p-4 mb-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <PixelWarningIcon size={24} className="mt-0.5" />
             <div>
-              <p className="font-pixel text-[10px] sm:text-xs text-[#ffd23f] mb-1">
+              <p className="font-display font-bold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
                 {modelState.errorCode === 'PLACEHOLDER_URL'
                   ? 'MODEL_URL CHƯA ĐƯỢC THAY'
                   : modelState.errorCode === 'LOCAL_MODEL_MISSING'
                     ? 'CHƯA CÓ FILE TRONG public/model/'
                     : 'KHÔNG TẢI ĐƯỢC MODEL'}
               </p>
-              <p className="font-vt text-lg text-[#f8f7ff] leading-snug">
+              <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] leading-snug">
                 {modelState.errorMessage}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {modelState.errorCode !== 'PLACEHOLDER_URL' && (
-              <PixelButton variant="cyan" size="sm" onClick={handleReplay}>
+              <PixelButton variant="primary" size="sm" onClick={handleReplay}>
                 THỬ LẠI
               </PixelButton>
             )}
-            <PixelButton variant="purple" size="sm" onClick={onChangeMeme}>
+            <PixelButton variant="outline" size="sm" onClick={onChangeMeme}>
               ĐỔI MEME
             </PixelButton>
           </div>
@@ -389,13 +408,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         !modelState.errorCode &&
         modelState.modelLabels.length > 0 &&
         !modelState.modelLabels.includes(meme.className) && (
-          <div className="pixel-box-yellow p-4 mb-5 flex items-start gap-3">
+          <div className="theme-alert p-4 mb-5 flex items-start gap-3">
             <PixelWarningIcon size={24} className="mt-0.5" />
             <div>
-              <p className="font-pixel text-[10px] sm:text-xs text-[#ffd23f] mb-1">
+              <p className="font-display font-bold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
                 CHƯA KHỚP TÊN LỚP MODEL
               </p>
-              <p className="font-vt text-lg text-[#f8f7ff] leading-snug">
+              <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] leading-snug">
                 Lớp mục tiêu &quot;{meme.className}&quot; chưa có trong model (các lớp hiện có: {modelState.modelLabels.join(', ')}). Hãy sửa lại `className` trong src/config.ts cho khớp.
               </p>
             </div>
@@ -406,17 +425,46 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       {!modelState.isLoading && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* LEFT / TOP: TARGET MEME */}
-          <div className="lg:col-span-5 pixel-box p-4 sm:p-5 flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-pixel text-xs sm:text-sm text-[#4dd0e1]">
-                TARGET MEME
-              </span>
-              <span className="font-pixel text-[10px] sm:text-xs text-[#3ddc84]">
-                ĐẠT KHI ≥ {Math.round(THRESHOLD * 100)}%
+          <div
+            data-selected="true"
+            style={
+              {
+                '--card-accent': accentStyle.border,
+                '--card-glow': accentStyle.glow,
+                '--card-glow-strong': accentStyle.glow,
+              } as React.CSSProperties
+            }
+            className="lg:col-span-5 theme-card p-4 sm:p-5 flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <span
+                  className={[
+                    'font-display font-bold text-sm text-[var(--accent-info)]',
+                    theme === 'navy' ? 'uppercase tracking-[0.07em] text-xs' : '',
+                  ].join(' ')}
+                >
+                  TARGET MEME
+                </span>
+                <span
+                  className={[
+                    'theme-pill font-display font-bold text-[11px] uppercase tracking-[0.06em] px-2 py-0.5 border',
+                    DIFFICULTY_PILL_CLASSES[difficulty],
+                  ].join(' ')}
+                >
+                  {difficulty}
+                </span>
+              </div>
+
+              <span className="font-display font-bold text-xs sm:text-sm text-[var(--accent-success)]">
+                ĐẠT KHI ≥{' '}
+                <span className="font-numeric text-[11px] sm:text-xs">
+                  {Math.round(THRESHOLD * 100)}%
+                </span>
               </span>
             </div>
 
-            <div className="w-full aspect-square max-w-[320px] mx-auto bg-[#120a24] border-4 border-t-[#090414] border-l-[#090414] border-r-[#5941ab] border-b-[#6c53c2] p-4 flex items-center justify-center">
+            <div className="w-full aspect-square max-w-[300px] mx-auto bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-card)-4px)] p-4 flex items-center justify-center">
               <img
                 src={meme.image}
                 alt={meme.label}
@@ -425,18 +473,22 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </div>
 
             <div className="text-center">
-              <h2 className="font-pixel text-base sm:text-lg text-[#ffd23f] mb-1">
+              <h2 className="font-display font-bold text-xl sm:text-2xl text-[var(--accent-primary)] mb-1">
                 {meme.label}
               </h2>
-              <p className="font-vt text-xl text-[#f8f7ff] leading-snug">
+              <p className="font-body font-medium text-sm sm:text-base text-[var(--text-secondary)] leading-snug">
                 {meme.hint}
               </p>
             </div>
 
             {/* 3 Consecutive Stable Frames Indicator */}
-            <div className="pixel-box-dark p-3 flex items-center justify-between gap-3">
-              <span className="font-pixel text-[10px] text-[#b8aee0]">
-                GIỮ ỔN ĐỊNH ({stableCount}/{STABLE_FRAMES})
+            <div className="theme-subpanel p-3 flex items-center justify-between gap-3">
+              <span className="font-display font-bold text-xs sm:text-sm text-[var(--text-secondary)]">
+                GIỮ ỔN ĐỊNH (
+                <span className="font-numeric text-[10px] sm:text-xs text-[var(--text-primary)]">
+                  {stableCount}/{STABLE_FRAMES}
+                </span>
+                )
               </span>
               <div className="flex items-center gap-2">
                 {Array.from({ length: STABLE_FRAMES }).map((_, i) => {
@@ -445,10 +497,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     <div
                       key={i}
                       className={[
-                        'w-6 h-5 border-2 transition-colors duration-100',
+                        'w-6 h-5 transition-colors duration-100',
+                        theme === 'pixel'
+                          ? 'rounded-[4px] border-2 border-[#070A15]'
+                          : 'rounded-full border',
                         lit
-                          ? 'bg-[#3ddc84] border-[#9effc7] shadow-[2px_2px_0_#000]'
-                          : 'bg-[#1a1033] border-[#3c287a]',
+                          ? 'bg-[var(--accent-success)] border-[var(--accent-success)]'
+                          : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)]',
                       ].join(' ')}
                     />
                   );
@@ -459,13 +514,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
           {/* RIGHT / BOTTOM: CAMERA + COUNTDOWN */}
           <div className="lg:col-span-7 flex flex-col gap-5">
-            {/* Big Pixel Countdown Header */}
-            <div className="pixel-box p-4 flex items-center justify-between gap-4">
+            {/* Countdown Header */}
+            <div className="theme-panel p-4 flex items-center justify-between gap-4">
               <div className="flex flex-col">
-                <span className="font-pixel text-[10px] sm:text-xs text-[#b8aee0]">
+                <span
+                  className={[
+                    'font-display font-bold text-xs sm:text-sm text-[var(--text-secondary)]',
+                    theme === 'navy' ? 'uppercase tracking-[0.07em]' : '',
+                  ].join(' ')}
+                >
                   THỜI GIAN CÒN LẠI
                 </span>
-                <span className="font-vt text-lg sm:text-xl text-[#4dd0e1]">
+                <span className="font-body font-semibold text-sm sm:text-base text-[var(--accent-info)]">
                   {modelState.errorCode
                     ? 'Chế độ xem trước camera'
                     : prepStep
@@ -478,12 +538,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
               <div
                 className={[
-                  'font-pixel text-2xl sm:text-4xl tabular-nums px-4 py-2 bg-[#120a24] border-4 border-[#090414] shadow-[4px_4px_0_#000]',
+                  'font-numeric text-xl sm:text-3xl px-4 py-2.5 theme-subpanel',
                   isCriticalWarn
-                    ? 'text-[#ff4d4d] animate-timer-shake'
+                    ? 'text-[var(--accent-danger)] animate-timer-shake'
                     : isLowWarn
-                      ? 'text-[#ffd23f]'
-                      : 'text-[#f8f7ff]',
+                      ? 'text-[var(--accent-primary)]'
+                      : 'text-[var(--text-primary)]',
                 ].join(' ')}
               >
                 {formatTimer(remainingSeconds)}
@@ -497,9 +557,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               style={{
                 transform: `perspective(900px) rotateX(${cameraTilt.rx}deg) rotateY(${cameraTilt.ry}deg)`,
               }}
-              className="pixel-box p-3 sm:p-4 transition-transform duration-150"
+              className="theme-panel p-3 sm:p-4 transition-transform duration-150"
             >
-              <div className="relative w-full aspect-square max-h-[380px] mx-auto bg-[#0e0720] border-4 border-t-[#090414] border-l-[#090414] border-r-[#5941ab] border-b-[#6c53c2] overflow-hidden flex items-center justify-center">
+              <div className="relative w-full aspect-square max-h-[380px] mx-auto bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-panel)-8px)] overflow-hidden flex items-center justify-center">
                 {/* Webcam Canvas Host */}
                 <div
                   ref={canvasHostRef}
@@ -508,12 +568,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
                 {/* Initializing Camera Overlay */}
                 {!cameraReady && !cameraError && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-3 bg-[#120a24]">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-3 bg-[var(--bg-canvas)]">
                     <PixelCameraIcon size={44} />
-                    <p className="font-pixel text-xs text-[#4dd0e1]">
+                    <p className="font-display font-bold text-base text-[var(--accent-info)]">
                       ĐANG BẬT CAMERA...
                     </p>
-                    <p className="font-vt text-lg text-[#b8aee0]">
+                    <p className="font-body font-medium text-sm sm:text-base text-[var(--text-secondary)] max-w-xs">
                       Hãy bấm Cho phép (Allow) nếu trình duyệt hỏi quyền truy cập camera.
                     </p>
                   </div>
@@ -521,19 +581,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
                 {/* Friendly Camera Error Overlay */}
                 {cameraError && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-4 bg-[#260e1f]">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-4 bg-[var(--bg-surface)]">
                     <PixelWarningIcon size={44} />
-                    <p className="font-pixel text-xs sm:text-sm text-[#ff4d4d]">
+                    <p className="font-display font-bold text-base sm:text-lg text-[var(--accent-danger)]">
                       {cameraError === 'PERMISSION_DENIED'
                         ? 'TỪ CHỐI QUYỀN CAMERA'
                         : cameraError === 'NO_CAMERA'
                           ? 'KHÔNG CÓ CAMERA'
                           : 'LỖI CAMERA'}
                     </p>
-                    <p className="font-vt text-lg sm:text-xl text-[#f8f7ff] max-w-sm leading-snug">
+                    <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] max-w-sm leading-snug">
                       {cameraErrorMsg}
                     </p>
-                    <PixelButton variant="yellow" size="sm" onClick={handleReplay}>
+                    <PixelButton variant="gold" size="sm" onClick={handleReplay}>
                       THỬ BẬT LẠI
                     </PixelButton>
                   </div>
@@ -541,12 +601,16 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
                 {/* 3 - 2 - 1 - GO! Preparation Overlay */}
                 {prepStep && !cameraError && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-[#0e0720]/60 pointer-events-none">
+                  <div className="absolute inset-0 flex items-center justify-center bg-[#070A15]/60 pointer-events-none">
                     <span
                       key={prepStep}
                       className={[
-                        'font-pixel text-5xl sm:text-7xl animate-pixel-pop pixel-title-3d',
-                        prepStep === 'GO!' ? 'text-[#3ddc84]' : 'text-[#ffd23f]',
+                        theme === 'pixel'
+                          ? 'font-numeric text-5xl sm:text-6xl animate-pixel-pop drop-shadow-[4px_5px_0_#070A15]'
+                          : 'font-display font-extrabold text-6xl sm:text-8xl animate-soft-zoom drop-shadow-[0_6px_24px_rgba(0,0,0,0.6)]',
+                        prepStep === 'GO!'
+                          ? 'text-[var(--accent-success)]'
+                          : 'text-[var(--accent-primary)]',
                       ].join(' ')}
                     >
                       {prepStep}
@@ -556,20 +620,25 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               </div>
             </div>
 
-            {/* Similarity HP Bar */}
-            <div className="pixel-box p-4 pt-6">
+            {/* Similarity Bar */}
+            <div className="theme-panel p-4 pt-6">
               <PixelBar value={currentProb} threshold={THRESHOLD} />
             </div>
 
             {/* Debug Panel (?debug=1) */}
             {debugMode && (
-              <div className="pixel-box-dark p-4">
-                <p className="font-pixel text-[10px] text-[#4dd0e1] mb-3">
+              <div className="theme-subpanel p-4">
+                <p
+                  className={[
+                    'font-display font-bold text-xs text-[var(--accent-info)] mb-3',
+                    theme === 'navy' ? 'uppercase tracking-[0.07em]' : '',
+                  ].join(' ')}
+                >
                   DEBUG MODE (?debug=1) · XÁC SUẤT TẤT CẢ CÁC LỚP
                 </p>
                 {allPredictions.length === 0 ? (
-                  <p className="font-vt text-lg text-[#b8aee0]">
-                    Chưa có dữ liệu dự đoán (cần MODEL_URL hợp lệ và bắt đầu đếm giờ).
+                  <p className="font-body font-medium text-sm text-[var(--text-secondary)]">
+                    Chưa có dữ liệu dự đoán (cần model hợp lệ và bắt đầu đếm giờ).
                   </p>
                 ) : (
                   <div className="flex flex-col gap-2">
@@ -578,16 +647,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       return (
                         <div
                           key={item.className}
-                          className="flex items-center justify-between gap-3 font-vt text-lg"
+                          className="flex items-center justify-between gap-3 font-body font-semibold text-sm"
                         >
                           <span
                             className={
-                              isTarget ? 'text-[#ffd23f]' : 'text-[#f8f7ff]'
+                              isTarget
+                                ? 'text-[var(--accent-primary)]'
+                                : 'text-[var(--text-primary)]'
                             }
                           >
                             {item.className} {isTarget ? '(MỤC TIÊU)' : ''}
                           </span>
-                          <span className="tabular-nums text-[#4dd0e1]">
+                          <span className="font-numeric text-xs text-[var(--accent-info)]">
                             {(item.probability * 100).toFixed(1)}%
                           </span>
                         </div>

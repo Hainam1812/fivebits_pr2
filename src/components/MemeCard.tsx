@@ -1,0 +1,163 @@
+import React from 'react';
+import { THRESHOLD } from '../config';
+import type { BirdControlMode, MemeItem } from '../types';
+import { useTheme } from './ThemeProvider';
+
+interface MemeCardProps {
+  meme: MemeItem;
+  memeChangeSeq: number;
+  similarity: number;
+  controlMode: BirdControlMode;
+  isFlapping: boolean;
+  inGracePeriod: boolean;
+}
+
+export const MemeCard: React.FC<MemeCardProps> = ({
+  meme,
+  memeChangeSeq,
+  similarity,
+  controlMode,
+  isFlapping,
+  inGracePeriod,
+}) => {
+  const { theme } = useTheme();
+  const isSpaceMode = controlMode === 'space';
+  const clamped = isSpaceMode ? 0 : Math.max(0, Math.min(1, similarity));
+  const percent = clamped * 100;
+  const thresholdPercent = Math.round(THRESHOLD * 100);
+  const totalSegments = 10;
+  const activeSegments = Math.round(clamped * totalSegments);
+  const isPass = !isSpaceMode && (clamped >= THRESHOLD || isFlapping);
+
+  const getPixelSegmentColor = (active: boolean) => {
+    if (!active) return 'bg-[#0C1020]';
+    if (isPass) return 'bg-[#34D3A0]';
+    if (clamped >= THRESHOLD * 0.65) return 'bg-[#E8C27A]';
+    return 'bg-[#62B6F7]';
+  };
+
+  return (
+    <div
+      aria-label={`Meme hiện tại: ${meme.label}`}
+      className={[
+        'w-full p-2 sm:p-2.5 flex flex-col gap-1.5 overflow-hidden',
+        theme === 'pixel'
+          ? 'bg-[#161B33]/95 border-[3px] rounded-[8px] shadow-[3px_4px_0_#070A15]'
+          : 'bg-[#12183A]/92 border rounded-[14px] shadow-[0_6px_20px_rgba(0,0,0,0.45)]',
+        isPass
+          ? 'border-[var(--accent-success)]'
+          : theme === 'pixel'
+            ? 'border-[#070A15]'
+            : 'border-[rgba(251,191,36,0.38)]',
+      ].join(' ')}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between gap-1">
+        <span className="font-body font-bold text-[10px] sm:text-[11px] text-[var(--text-secondary)] truncate">
+          MEME HIỆN TẠI
+        </span>
+        {!isSpaceMode && inGracePeriod ? (
+          <span className="font-body font-bold text-[9px] sm:text-[10px] text-[var(--accent-info)] shrink-0">
+            ĐỔI POSE
+          </span>
+        ) : isPass ? (
+          <span className="font-body font-bold text-[9px] sm:text-[10px] text-[var(--accent-success)] shrink-0">
+            BAY LÊN!
+          </span>
+        ) : null}
+      </div>
+
+      {/* Animated Meme Content (lật/trượt có độ nảy khi qua cột) */}
+      <div
+        key={`${meme.id}-${memeChangeSeq}`}
+        className="flex items-center gap-2 animate-meme-flip"
+      >
+        <div
+          className={[
+            'w-9 h-9 sm:w-12 sm:h-12 shrink-0 flex items-center justify-center p-1 bg-[var(--bg-canvas)]',
+            theme === 'pixel'
+              ? 'border-2 border-[#070A15] rounded-[6px]'
+              : 'border border-[rgba(148,163,255,0.28)] rounded-[10px]',
+          ].join(' ')}
+        >
+          <img
+            src={meme.image}
+            alt={meme.label}
+            className="w-full h-full object-contain pixelated"
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-display font-bold text-xs sm:text-sm text-[var(--accent-primary)] leading-tight truncate">
+            {meme.label}
+          </p>
+          <p className="hidden sm:block font-body text-[11px] text-[var(--text-secondary)] leading-tight line-clamp-2 mt-0.5">
+            {meme.hint}
+          </p>
+        </div>
+      </div>
+
+      {/* Thanh độ giống mini + vạch ngưỡng 75% màu vàng + số % realtime */}
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-1">
+          <span className="font-body font-semibold text-[10px] text-[var(--text-secondary)]">
+            Độ giống
+          </span>
+          <span
+            className={[
+              'font-numeric text-[10px] sm:text-[11px]',
+              isSpaceMode
+                ? 'text-[var(--text-secondary)]'
+                : isPass
+                  ? 'text-[var(--accent-success)]'
+                  : 'text-[var(--accent-primary)]',
+            ].join(' ')}
+          >
+            {isSpaceMode ? '--' : `${Math.round(percent)}%`}
+          </span>
+        </div>
+
+        {theme === 'pixel' ? (
+          <div className="relative p-1 bg-[#0C1020] border-2 border-[#070A15] rounded-[5px]">
+            <div className="grid grid-cols-10 gap-0.5 h-2.5">
+              {Array.from({ length: totalSegments }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className={[
+                    'h-full rounded-[1px] transition-colors duration-100',
+                    getPixelSegmentColor(idx < activeSegments),
+                  ].join(' ')}
+                />
+              ))}
+            </div>
+            {/* Vạch ngưỡng 75% màu vàng */}
+            <div
+              aria-hidden="true"
+              className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[#E8C27A] pointer-events-none"
+              style={{ left: `${thresholdPercent}%` }}
+            />
+          </div>
+        ) : (
+          <div className="relative h-2.5 w-full rounded-full bg-[#0B1126] border border-[rgba(148,163,255,0.24)] p-[1px]">
+            <div className="w-full h-full rounded-full overflow-hidden">
+              <div
+                className="h-full rounded-full transition-[width] duration-150 ease-out"
+                style={{
+                  width: `${percent}%`,
+                  background: isPass
+                    ? 'linear-gradient(90deg, #10B981 0%, #34D399 100%)'
+                    : 'linear-gradient(90deg, #14B8A6 0%, #38BDF8 100%)',
+                }}
+              />
+            </div>
+            {/* Vạch ngưỡng 75% màu vàng */}
+            <div
+              aria-hidden="true"
+              className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[#FBBF24] pointer-events-none"
+              style={{ left: `${thresholdPercent}%` }}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

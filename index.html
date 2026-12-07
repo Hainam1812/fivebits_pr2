@@ -1,31 +1,39 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-theme="pixel">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MEME MIMIC — Pixel 3D Meme Challenge</title>
+    <title>MEME MIMIC — Soft Pixel &amp; Navy Challenge</title>
     <meta
       name="description"
-      content="Mini-game PIXEL 3D bắt chước meme thời gian thực với Google Teachable Machine ngay trên trình duyệt."
+      content="Mini-game bắt chước meme thời gian thực với Google Teachable Machine ngay trên trình duyệt."
     />
-    <meta property="og:title" content="MEME MIMIC — Pixel 3D Meme Challenge" />
+    <meta property="og:title" content="MEME MIMIC — Soft Pixel &amp; Navy Challenge" />
     <meta
       property="og:description"
-      content="Mini-game PIXEL 3D bắt chước meme thời gian thực với Google Teachable Machine ngay trên trình duyệt."
+      content="Mini-game bắt chước meme thời gian thực với Google Teachable Machine ngay trên trình duyệt."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      try {
+        var saved = localStorage.getItem('meme_mimic_theme_v1');
+        if (saved === 'navy' || saved === 'pixel') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Nunito:wght@500;600;700;800&family=Pixelify+Sans:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Press+Start+2P&display=swap"
       rel="stylesheet"
     />
     <!-- TensorFlow.js & Google Teachable Machine Image CDN -->
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
   </head>
-  <body class="bg-[#1a1033] text-[#f8f7ff] antialiased selection:bg-[#ffd23f] selection:text-[#1a1033]">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

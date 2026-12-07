@@ -1,0 +1,49 @@
+Tiếp tục phát triển chế độ "MEME BIRD" đã có trong app (khung game, sidebar, fullscreen, vật lý chim điều khiển bằng Space, cột chướng ngại, theme Pixel/Navy). Lần này GẮN ĐIỀU KHIỂN BẰNG POSE VÀ ĐỔI MEME. Không viết lại phần đã có; chỉ mở rộng và sửa tối thiểu. Giữ nguyên chế độ cũ, hai theme, âm thanh, localStorage, debug.
+
+## 1. NGUYÊN LÝ
+Ở mỗi thời điểm có một MEME MỤC TIÊU. Khi xác suất lớp meme mục tiêu >= THRESHOLD (0.75): chim vỗ cánh và bay lên. Khi không đạt: chim ngừng vỗ cánh và rơi xuống. Ngay khi vượt một cột (sự kiện `onPillarPassed`) → LẬP TỨC đổi sang meme khác.
+Phím Space vẫn giữ làm "CHẾ ĐỘ THỬ" khi không có camera/model (xem mục 6).
+
+## 2. DÙNG CHUNG MODEL VÀ CAMERA
+- Tái sử dụng hook `useTeachableModel` hiện có: model chỉ tải MỘT lần và dùng chung giữa hai chế độ, không tải lại khi chuyển chế độ.
+- Dùng `tmImage.Webcam` (lật gương) như chế độ cũ. Khi vào Meme Bird thì bật camera; khi thoát chế độ hoặc unmount thì `webcam.stop()`, hủy rAF, clear timer.
+- Ô camera là phần tử DOM đặt trong vùng placeholder ở góc trên phải (không vẽ webcam vào canvas game), lật gương, viền theo theme. Camera tiếp tục chạy khi vào/ra fullscreen và khi đổi theme.
+- Dự đoán chạy bằng vòng riêng, tách khỏi vòng vẽ: `model.predict(webcam.canvas)` mỗi `PREDICT_INTERVAL_MS_BIRD` (mặc định 120ms) để điều khiển mượt mà không làm giật khung hình.
+
+## 3. LOGIC PHÁT HIỆN POSE (thêm vào BIRD_CONFIG)
+Thêm: `PREDICT_INTERVAL_MS_BIRD = 120`, `HOLD_MS = 220`, `SMOOTHING = 0.5`, `STABLE_FRAMES_BIRD = 2`.
+- Làm mượt xác suất lớp mục tiêu bằng EMA (hệ số SMOOTHING) trước khi so ngưỡng.
+- "Đạt" chỉ khi giá trị mượt >= THRESHOLD ở STABLE_FRAMES_BIRD lần đọc liên tiếp.
+- Sau mỗi lần đạt, giữ trạng thái "đang bay lên" thêm HOLD_MS để chống chớp tắt do nhiễu.
+- Trạng thái "đạt" kích hoạt LỰC NÂNG LIÊN TỤC trong vật lý hiện có (không phải một cú nhảy đơn), thay cho đầu vào Space; khi không đạt thì lực nâng tắt. Dùng chung một giao diện đầu vào (ví dụ `isFlapping`) để Space và pose cùng cắm vào được.
+
+## 4. ĐỔI MEME KHI VƯỢT CỘT
+- Dùng lại mảng `MEMES`. Meme đầu tiên chọn ngẫu nhiên; mỗi lần `onPillarPassed` chọn ngẫu nhiên meme KHÁC meme hiện tại, tránh lặp liên tiếp. Nếu chỉ có 1 meme thì không đổi.
+- Cho phép chọn "bộ meme" trước khi chơi (mặc định tất cả meme hiện có, ít nhất 1).
+- Đổi meme CHỈ khi vượt cột, không đổi theo thời gian.
+- Khi đổi meme phải RESET: EMA, bộ đếm ổn định và bộ giữ HOLD_MS, để pose của meme cũ không bị tính nhầm cho meme mới. Có khoảng "ân hạn" ngắn (~300ms) sau khi đổi để người chơi kịp đổi pose; trong lúc ân hạn chim chỉ chịu trọng lực bình thường.
+- Animation đổi meme: flash ngắn, thẻ meme lật/trượt sang meme mới với easing có độ nảy, "+1" nảy cạnh chim, âm báo tăng cao độ theo điểm, thanh độ giống tụt về 0 mượt.
+
+## 5. THẺ "MEME HIỆN TẠI" VÀ HUD
+- Điền vào khung placeholder lần 1: ảnh meme mục tiêu + nhãn + thanh độ giống mini (kiểu HP bar chia ô ở Pixel, gradient mượt ở Navy) có vạch ngưỡng 75% màu vàng và số % realtime.
+- Thẻ meme và ô camera phải luôn rõ, không che chim và cột ở vùng chơi chính.
+- Thêm vào màn hình GAME OVER: số meme đã bắt chước đúng (= điểm), điểm cao có nhãn "NEW BEST!" nảy khi phá kỷ lục.
+- Màn hình trước khi chơi: chọn bộ meme, nút START, nhắc "Hãy cho thấy mặt trong khung camera" và chú thích quyền riêng tư (mọi xử lý trên trình duyệt, không lưu/gửi ảnh video).
+
+## 6. LỖI, CHẾ ĐỘ THỬ VÀ ĐIỂM CAO
+- Báo lỗi kiểu game thân thiện, khung theo theme, không crash: từ chối quyền camera, không có camera, model không tải được, MODEL_URL còn placeholder, `tmImage` chưa sẵn sàng. Có màn hình "ĐANG TẢI MODEL..." với thanh loading theo theme.
+- Khi pose không dùng được, cho nút "CHẾ ĐỘ THỬ (SPACE)": điều khiển bằng Space/chạm như lần 1, ghi rõ trên màn hình và KHÔNG lưu điểm cao. Meme vẫn đổi để thử giao diện, thanh độ giống ẩn hoặc hiển thị "--".
+- Chỉ khi điều khiển bằng pose thật mới lưu điểm cao (KEY RIÊNG của chế độ này, try/catch, lỗi thì giữ trong state).
+- Chuyển chế độ qua sidebar giữa lượt: vẫn hiện hộp xác nhận "Rời lượt chơi?" như lần 1, rồi dọn dẹp sạch camera và vòng dự đoán.
+- Tạm dừng (nút PAUSE, tab ẩn): dừng cả vòng dự đoán và không tính pose trong lúc pause; khi tiếp tục thì reset EMA và bộ ổn định.
+
+## 7. DEBUG
+Với `?debug=1`: hiển thị xác suất mọi lớp, giá trị EMA, trạng thái "đạt/không", số lần ổn định, meme mục tiêu, thời gian predict (ms) và FPS, để tinh chỉnh THRESHOLD, SMOOTHING, HOLD_MS.
+
+## 8. CÂN BẰNG GAMEPLAY
+- Vì pose có độ trễ (predict 120ms + EMA + HOLD), hãy kiểm tra lại các hằng số vật lý: nếu lực nâng phản hồi chậm thì giảm GRAVITY hoặc tăng nhẹ PILLAR_SPACING ở các cột đầu để người chơi kịp đổi pose. Ghi chú trong comment cách chỉnh.
+- Đảm bảo luôn có thể vượt cột khi người chơi pose đúng (không sinh cột đòi hỏi đổi pose nhanh hơn thời gian phản hồi của hệ thống).
+
+## 9. ĐẦU RA
+- Cập nhật code hiện có: mở rộng `BirdGame.tsx`, `useBirdGameLoop.ts`, `config.ts`; thêm hook như `usePoseControl.ts` (predict + EMA + hold) và component `MemeCard`/`CameraBox` nếu cần.
+- Cuối cùng liệt kê: các file đã đổi/thêm, cách chỉnh (THRESHOLD, SMOOTHING, HOLD_MS, PREDICT_INTERVAL_MS_BIRD), và xác nhận: chế độ cũ, hai theme, fullscreen, chế độ thử bằng Space vẫn hoạt động; model chỉ tải một lần.
