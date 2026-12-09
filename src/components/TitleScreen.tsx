@@ -1,5 +1,5 @@
 import React from 'react';
-import { MEMES } from '../config';
+import { MEMES, POSE_CONFIG } from '../config';
 import type { HighScoreData } from '../types';
 import { PixelButton } from './PixelButton';
 import { PixelTrophyIcon } from './PixelIcons';
@@ -7,14 +7,20 @@ import { useTheme } from './ThemeProvider';
 
 interface TitleScreenProps {
   highScores: HighScoreData;
+  threshold?: number;
   onStart: () => void;
 }
 
-export const TitleScreen: React.FC<TitleScreenProps> = ({ highScores, onStart }) => {
+export const TitleScreen: React.FC<TitleScreenProps> = ({
+  highScores,
+  threshold = POSE_CONFIG.THRESHOLD,
+  onStart,
+}) => {
   const { theme } = useTheme();
   const clearedCount = highScores.clearedMemeIds.filter((id) =>
     MEMES.some((m) => m.id === id)
   ).length;
+  const thresholdPct = Math.round(threshold * 100);
 
   return (
     <section className="relative z-10 flex flex-col items-center justify-center min-h-[calc(100vh-88px)] px-4 py-8 text-center">
@@ -29,8 +35,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ highScores, onStart })
           ].join(' ')}
         >
           {theme === 'pixel'
-            ? 'CAMERA AI · 30S CHALLENGE'
-            : 'NHẬN DIỆN BIỂU CẢM & CỬ CHỈ THỜI GIAN THỰC'}
+            ? 'MEDIAPIPE AI · 30S CHALLENGE'
+            : 'NHẬN DIỆN BIỂU CẢM & CỬ CHỈ VỚI MEDIAPIPE'}
         </p>
 
         {/* Main Hero Card */}
@@ -44,11 +50,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ highScores, onStart })
             MEME MIMIC
           </h1>
           <p className="font-body font-semibold text-base sm:text-lg text-[var(--text-secondary)] mt-5 max-w-lg mx-auto leading-relaxed">
-            Bắt chước biểu cảm và cử chỉ meme trước camera trong 30 giây. Giữ độ giống từ{' '}
+            Bắt chước biểu cảm khuôn mặt và động tác tay trước camera trong 30 giây. Giữ độ giống từ{' '}
             <span className="font-numeric text-xs sm:text-sm text-[var(--accent-primary)]">
-              75%
+              {thresholdPct}%
             </span>{' '}
-            trở lên qua 3 nhịp liên tiếp để chiến thắng!
+            trở lên qua chuỗi khung hình ổn định để chiến thắng!
           </p>
         </div>
 
@@ -90,7 +96,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ highScores, onStart })
 
         {/* Privacy Notice */}
         <p className="mt-8 font-body font-medium text-sm sm:text-base text-[var(--text-muted)] max-w-md leading-relaxed">
-          Mọi xử lý chạy trên trình duyệt, không lưu hay gửi ảnh/video của bạn đi đâu cả.
+          Mọi xử lý chạy trên trình duyệt, không lưu hay gửi ảnh/video đi đâu cả (model chỉ được tải từ CDN).
         </p>
       </div>
     </section>

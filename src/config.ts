@@ -1,62 +1,69 @@
-import type { MemeDifficulty, MemeItem, ThemeName } from './types';
+import type { MemeDifficulty, MemeItem, PoseId, PoseMode, ThemeName } from './types';
 
-/**
- * Đường dẫn model Google Teachable Machine:
- * - Hiện đang trỏ tới '/model/' (tương ứng thư mục `public/model/` gồm
- *   model.json, metadata.json và weights.bin).
- * - Nếu muốn dùng link online từ Teachable Machine, thay bằng URL dạng:
- *   "https://teachablemachine.withgoogle.com/models/AbCdEfGhI/"
- */
-export const MODEL_URL = `${import.meta.env.BASE_URL}model/`;
-
-// Ngưỡng xác suất để tính là khớp biểu cảm/cử chỉ (0.75 = 75%)
-export const THRESHOLD = 0.75;
-
-// Số lần dự đoán liên tiếp >= THRESHOLD để giành chiến thắng
-export const STABLE_FRAMES = 3;
-
-// Thời gian tối đa mỗi lượt chơi (giây)
+// Thời gian tối đa mỗi lượt chơi Mimic Challenge (giây)
 export const GAME_SECONDS = 30;
 
-// Chu kỳ chạy model.predict() (mili-giây) - giữ webcam.update() mượt mỗi frame
-export const PREDICT_INTERVAL_MS = 200;
+/**
+ * Cấu hình nhận diện MediaPipe + Luật + KNN (NGUỒN DUY NHẤT):
+ * - THRESHOLD: Ngưỡng mặc định "x%" (0.70 = 70%), đồng bộ trực tiếp vào C.THRESHOLD của poseEngine.
+ * - MODE: Chế độ nhận diện mặc định ("hybrid" | "rule" | "knn").
+ * - KNN_K: Số láng giềng KNN mặc định.
+ * - USE_POSE_LANDMARKER: Bật PoseLandmarker hỗ trợ Pose 1 (hai tay sau đầu).
+ * - PREDICT_INTERVAL_MS_MIMIC / BIRD: Chu kỳ chạy vòng nhận diện (ms).
+ * - DATASET_URL: Đường dẫn tải dataset mặc định (đặt file trong public/pose-dataset.json).
+ */
+export const POSE_CONFIG = {
+  THRESHOLD: 0.70,
+  MODE: 'hybrid' as PoseMode,
+  KNN_K: 5,
+  USE_POSE_LANDMARKER: true,
+  PREDICT_INTERVAL_MS_MIMIC: 80,
+  PREDICT_INTERVAL_MS_BIRD: 60,
+  DATASET_URL: './pose-dataset.json',
+} as const;
+
+// Alias tiện dụng trỏ về nguồn duy nhất POSE_CONFIG.THRESHOLD
+export const THRESHOLD = POSE_CONFIG.THRESHOLD;
 
 /**
- * LƯU Ý KHI TRAIN MODEL TEACHABLE MACHINE:
- * Nên thêm 1 lớp "Neutral" hoặc "Không diễn" (chụp lúc ngồi bình thường)
- * trong Teachable Machine để chống ăn gian khi người chơi chưa tạo dáng!
+ * Cấu hình vật lý, phát hiện pose & sinh cột cho chế độ MEME BIRD (canvas logic 320x180).
+ * Đã cân bằng cho độ trễ nhận diện MediaPipe (~150–250ms, chu kỳ 60ms + SMOOTH_ALPHA 0.5 + ân hạn 300ms):
+ * - Muốn chim rơi chậm hơn khi chuyển giữa 2 pose: giảm GRAVITY hoặc MAX_FALL_SPEED.
+ * - Muốn chim cất cánh nhạy hơn ngay khi khớp pose: tăng FLAP_THRUST hoặc tăng HOLD_MS.
+ * - Muốn có thêm thời gian đổi biểu cảm & tay giữa các cột: tăng PILLAR_SPACING hoặc giảm SCROLL_SPEED_START.
  */
-
-// Cấu hình vật lý, phát hiện pose & sinh cột cho chế độ MEME BIRD (trên canvas logic 320x180)
-// Cân bằng cho độ trễ pose (predict 120ms + EMA + ân hạn 300ms):
-// - Muốn chim rơi chậm hơn khi đổi pose: giảm GRAVITY hoặc MAX_FALL_SPEED
-// - Muốn chim bay lên nhạy hơn khi đạt pose: tăng FLAP_THRUST
-// - Muốn người chơi có thêm thời gian giữa 2 cột: tăng PILLAR_SPACING
 export const BIRD_CONFIG = {
   LOGICAL_WIDTH: 320, // Chiều rộng logic của canvas pixel
   LOGICAL_HEIGHT: 180, // Chiều cao logic của canvas pixel
   GROUND_HEIGHT: 24, // Chiều cao mặt đất pixel ở đáy khung
   BIRD_X_RATIO: 0.25, // Vị trí ngang của chim (~25% chiều rộng khung)
-  GRAVITY: 340, // Gia tốc trọng lực kéo chim rơi xuống (px/s^2) - dịu hơn để kịp đổi pose
-  FLAP_THRUST: 620, // Gia tốc hướng lên khi đạt pose / giữ Space (px/s^2)
+  GRAVITY: 310, // Gia tốc trọng lực kéo chim rơi xuống (px/s^2) - dịu để kịp chuyển pose (~150-250ms)
+  FLAP_THRUST: 640, // Gia tốc hướng lên khi target.passedRaw đạt / giữ Space (px/s^2)
   MAX_RISE_SPEED: -125, // Vận tốc bay lên tối đa (px/s, âm = hướng lên)
-  MAX_FALL_SPEED: 148, // Vận tốc rơi tối đa (px/s)
-  SCROLL_SPEED_START: 66, // Tốc độ cuộn ngang ban đầu (px/s)
-  SCROLL_SPEED_MAX: 126, // Tốc độ cuộn ngang tối đa (px/s)
-  SPEED_RAMP_PER_POINT: 2.6, // Tốc độ tăng thêm sau mỗi cột vượt qua (px/s)
-  PILLAR_SPACING: 192, // Khoảng cách cơ bản giữa các cột (px, 1.5x) - rộng rãi cho nhịp đổi pose
+  MAX_FALL_SPEED: 142, // Vận tốc rơi tối đa (px/s)
+  SCROLL_SPEED_START: 64, // Tốc độ cuộn ngang ban đầu (px/s)
+  SCROLL_SPEED_MAX: 124, // Tốc độ cuộn ngang tối đa (px/s)
+  SPEED_RAMP_PER_POINT: 2.5, // Tốc độ tăng thêm sau mỗi cột vượt qua (px/s)
+  PILLAR_SPACING: 196, // Khoảng cách cơ bản giữa các cột (px) - rộng rãi cho nhịp đổi pose
   PILLAR_WIDTH: 24, // Chiều rộng thân cột (px)
   PILLAR_MIN_H: 26, // Chiều cao cột tối thiểu từ mặt đất (px)
   PILLAR_MAX_H: 100, // Chiều cao cột tối đa để không ép bay sát trần (px)
   LIVES: 3, // Số mạng (trái tim pixel) mỗi lượt chơi
   INVINCIBLE_MS: 1200, // Thời gian bất tử nhấp nháy sau khi va chạm (ms)
   BOUNCE_RESTITUTION: 0.45, // Hệ số nảy lại khi chim chạm đất (0..1)
-  PREDICT_INTERVAL_MS_BIRD: 120, // Chu kỳ chạy model.predict() trong Meme Bird (ms)
-  HOLD_MS: 220, // Thời gian giữ trạng thái bay lên thêm sau khi đạt ngưỡng để chống nhiễu (ms)
-  SMOOTHING: 0.5, // Hệ số EMA làm mượt xác suất lớp mục tiêu (0..1)
-  STABLE_FRAMES_BIRD: 2, // Số lần đọc liên tiếp >= THRESHOLD để tính là đạt
+  PREDICT_INTERVAL_MS_BIRD: POSE_CONFIG.PREDICT_INTERVAL_MS_BIRD, // Chu kỳ chạy poseEngine.start() trong Meme Bird (ms)
+  HOLD_MS: 240, // Thời gian giữ trạng thái bay lên thêm sau khi target.passedRaw = true (ms)
+  BIRD_HOLD_FRAMES: 2, // Ghi đè C.HOLD theo từng pose trong Bird (nhỏ hơn Mimic để phản hồi nhanh)
   GRACE_PERIOD_MS: 300, // Khoảng ân hạn sau khi đổi meme ở cột vừa qua (ms)
 } as const;
+
+export const BIRD_HOLD_FRAMES_MAP: Record<PoseId, number> = {
+  1: BIRD_CONFIG.BIRD_HOLD_FRAMES,
+  2: BIRD_CONFIG.BIRD_HOLD_FRAMES,
+  3: BIRD_CONFIG.BIRD_HOLD_FRAMES,
+  4: BIRD_CONFIG.BIRD_HOLD_FRAMES,
+  5: BIRD_CONFIG.BIRD_HOLD_FRAMES,
+};
 
 // Bảng màu accent mặc định cho từng meme theo 2 theme (dùng xoay vòng nếu thiếu)
 export const PIXEL_ACCENT_PALETTE = [
@@ -141,97 +148,46 @@ function renderPixelSvg(grid: string[], palette: Record<string, string>): string
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-// 1. Call — Giơ ngón cái và ngón út làm điện thoại ("Alo")
-const callSvg = renderPixelSvg(
+// Pose 1: Ngạc nhiên (mắt mở to, miệng chữ O) + 2 tay đặt sau đầu
+const pose1Svg = renderPixelSvg(
   [
     '................',
-    '.BBB........CC..',
-    '.BYYB......C..C.',
-    '.BYYB.....C...C.',
-    '..BYYB........C.',
-    '..BYYYBBBB......',
-    '..BYYYBYYB......',
-    '..BYYYBBBB......',
-    '..BYYYBYYB......',
-    '...BYYBBBBBBBB..',
-    '...BYYYYYYYYYYB.',
-    '....BYYYYYYYYYYB',
-    '.....BYYYYYBBBB.',
-    '......BBBBBB....',
-    '................',
-    '................',
-  ],
-  {
-    B: '#070A15',
-    Y: '#E8C27A',
-    C: '#62B6F7',
-  }
-);
-
-// 2. Dislike — Giơ ngón tay cái hướng xuống dưới
-const dislikeSvg = renderPixelSvg(
-  [
-    '................',
-    '....BBBBBBB.BBBB',
-    '...BYYYYYYYBBRRB',
-    '..BYYYYYYYYBBRRB',
-    '..BBBBYYYYYBBRRB',
-    '..BYYYYYYYYBBRRB',
-    '..BBBBYYYYYBBRRB',
-    '..BYYYYYYYYBBRRB',
-    '...BBBBYYYYBBRRB',
-    '......BYYYYBBBBB',
-    '......BYYYB.....',
-    '......BYYYB.....',
-    '......BYYYB.....',
-    '.......BYYB.....',
-    '........BB......',
-    '................',
-  ],
-  {
-    B: '#070A15',
-    Y: '#E8C27A',
-    R: '#FF8C6B',
-  }
-);
-
-// 3. Fist — Nắm đấm quyết tâm
-const fistSvg = renderPixelSvg(
-  [
-    '................',
-    '..BBBBBBBBBBBB..',
-    '.BYYBYYBYYBYYB..',
-    '.BYYBYYBYYBYYB..',
-    '.BYYBYYBYYBYYB..',
-    '.BBBBBBBBBBBBB..',
-    '.BYYYYYYBBBBYYB.',
-    '.BYYYYYBYYYYBYB.',
-    '.BYYYYYBBBBBBYB.',
-    '..BYYYYYYYYYYB..',
-    '..BYYYYYYYYYYB..',
+    '.BBB........BBB.',
+    'BYYB.BBBBBB.BYYB',
+    'BYYBBYYYYYYBBYYB',
+    'BYYBYYYYYYYYBYYB',
+    '.BBBYWWYYWWYBBB.',
+    '..BBYWKYYKWYBB..',
     '...BYYYYYYYYB...',
-    '...BRRRRRRRRB...',
-    '...BRRRRRRRRB...',
-    '....BBBBBBBB....',
+    '...BYYYBBYYYB...',
+    '...BYYBRRBYYB...',
+    '...BYYBRRBYYB...',
+    '....BYYBBYYB....',
+    '....CBBBBBBC....',
+    '...CCYYYYYYCC...',
+    '...CCCCCCCCCC...',
     '................',
   ],
   {
     B: '#070A15',
     Y: '#E8C27A',
-    R: '#34D3A0',
+    W: '#F3EFE6',
+    K: '#0C1020',
+    R: '#FF8C6B',
+    C: '#34D3A0',
   }
 );
 
-// 4. Mute — Đặt ngón trỏ lên môi ("Suỵt! Im lặng")
-const muteSvg = renderPixelSvg(
+// Pose 2: Im lặng + 1 ngón tay trỏ đưa lên giữa môi khép
+const pose2Svg = renderPixelSvg(
   [
     '................',
     '....BBBBBBBB....',
     '...BYYYYYYYYB...',
     '..BYYYYYYYYYYB..',
     '..BYYBBYYBBYYB..',
-    '..BYYWWYYWWYYB..',
     '..BYYKWYYKWYYB..',
+    '..BYYYYYYYYYYB..',
     '..BYYYYBBYYYYB..',
     '..BYYYBPPBYYYB..',
     '...BYRBPPBRYB...',
@@ -248,45 +204,144 @@ const muteSvg = renderPixelSvg(
     W: '#F3EFE6',
     K: '#0C1020',
     R: '#FF8C6B',
+    P: '#FF8C6B',
+  }
+);
+
+// Pose 3: Cười thấy răng + tay alo (ngón cái & ngón út xòe gần mặt)
+const pose3Svg = renderPixelSvg(
+  [
+    '................',
+    '..BBBBBBB.......',
+    '.BYYYYYYYB..BBB.',
+    'BYYBBYBBYYB.BYYB',
+    'BYYKBYKBYYB.BYYB',
+    'BYYYYYYYYYB..BYB',
+    'BYYBBBBBBYB..BYB',
+    'BYYBWWWWBYBBBBB.',
+    'BYYBWWWWBYBYYYB.',
+    '.BYYBBBBYYBBBYYB',
+    '..BYYYYYYYBYYBB.',
+    '...BBBBBBBBYYB..',
+    '......CYYYYYYB..',
+    '.....CCCCBBBB...',
+    '................',
+    '................',
+  ],
+  {
+    B: '#070A15',
+    Y: '#E8C27A',
+    W: '#F3EFE6',
+    K: '#0C1020',
+    C: '#62B6F7',
+  }
+);
+
+// Pose 4: Chắp hai tay trước ngực + nhắm chặt 2 mắt
+const pose4Svg = renderPixelSvg(
+  [
+    '................',
+    '....BBBBBBBB....',
+    '...BYYYYYYYYB...',
+    '..BYYYYYYYYYYB..',
+    '..BYYBBYYBBYYB..',
+    '..BYYYYYYYYYYB..',
+    '..BYYYYBBYYYYB..',
+    '...BYYYYYYYYB...',
+    '....BBBPPBBB....',
+    '......BPPB......',
+    '.....BPPPPB.....',
+    '.....BPPPPB.....',
+    '....BPPBBPPB....',
+    '....BYPBBPYB....',
+    '.....BBBBBB.....',
+    '................',
+  ],
+  {
+    B: '#070A15',
+    Y: '#E8C27A',
     P: '#A99BFF',
   }
 );
 
+// Pose 5: Nhíu mày + siết nắm đấm giơ lên
+const pose5Svg = renderPixelSvg(
+  [
+    '................',
+    '....BBBBBBBB....',
+    '...BYYYYYYYYB...',
+    '..BYBBYYYYBBYB..',
+    '..BYYKBBBBKYYB..',
+    '..BYYYYYYYYYYB..',
+    '..BYYYBBBBYYYB..',
+    '.BBBYYYYYYYYBBB.',
+    'BYYB.BBBBBB.BYYB',
+    'BYBB........BBYB',
+    'BYYB........BYYB',
+    'BCCB........BCCB',
+    'BCCB........BCCB',
+    '.BB..........BB.',
+    '................',
+    '................',
+  ],
+  {
+    B: '#070A15',
+    Y: '#E8C27A',
+    K: '#FF4D4D',
+    C: '#2DD4E6',
+  }
+);
+
+/**
+ * Danh sách 5 Pose chuẩn cho MediaPipe (poseId: 1..5).
+ * Cách thay ảnh pixel mặc định bằng ảnh meme thật:
+ * - Đặt ảnh thật vào thư mục `public/` (ví dụ `public/memes/pose1.png`) rồi đổi `image: '/memes/pose1.png'`,
+ *   HOẶC truyền trực tiếp chuỗi base64 Data URL (`data:image/png;base64,...`).
+ */
 export const MEMES: MemeItem[] = [
   {
-    id: 'call',
-    label: 'ALO NGAY!',
-    className: 'Call', // Khớp chính xác với label trong public/model/metadata.json
-    hint: 'Giơ ngón cái và ngón út làm điện thoại áp sát tai!',
-    image: callSvg,
-    accent: '#34D3A0',
-    difficulty: 'Easy',
-  },
-  {
-    id: 'dislike',
-    label: 'CHÊ NHÉ!',
-    className: 'Dislike', // Khớp chính xác với label trong public/model/metadata.json
-    hint: 'Giơ ngón tay cái hướng thẳng xuống dưới!',
-    image: dislikeSvg,
-    accent: '#FF8C6B',
-    difficulty: 'Normal',
-  },
-  {
-    id: 'fist',
-    label: 'NẮM ĐẤM',
-    className: 'Fist', // Khớp chính xác với label trong public/model/metadata.json
-    hint: 'Nắm chặt bàn tay giơ thẳng trước camera!',
-    image: fistSvg,
-    accent: '#62B6F7',
-    difficulty: 'Normal',
-  },
-  {
-    id: 'mute',
-    label: 'SUỴT! IM LẶNG',
-    className: 'Mute', // Khớp chính xác với label trong public/model/metadata.json
-    hint: 'Đặt ngón trỏ lên môi ra hiệu giữ im lặng!',
-    image: muteSvg,
-    accent: '#A99BFF',
+    poseId: 1,
+    id: 'pose1',
+    label: 'NGẠC NHIÊN + 2 TAY SAU ĐẦU',
+    hint: 'Mở to mắt, há miệng, đặt cả hai tay sau đầu',
+    image: pose1Svg,
+    accent: PIXEL_ACCENT_PALETTE[0],
     difficulty: 'Hard',
+  },
+  {
+    poseId: 2,
+    id: 'pose2',
+    label: 'IM LẶNG + NGÓN TAY LÊN MIỆNG',
+    hint: 'Đặt một ngón trỏ lên môi, khép miệng',
+    image: pose2Svg,
+    accent: PIXEL_ACCENT_PALETTE[1],
+    difficulty: 'Normal',
+  },
+  {
+    poseId: 3,
+    id: 'pose3',
+    label: 'CƯỜI THẤY RĂNG + TAY ALO',
+    hint: 'Cười lộ răng, giơ tay kiểu cầm điện thoại',
+    image: pose3Svg,
+    accent: PIXEL_ACCENT_PALETTE[2],
+    difficulty: 'Normal',
+  },
+  {
+    poseId: 4,
+    id: 'pose4',
+    label: 'CHẮP TAY + NHẮM 2 MẮT',
+    hint: 'Chắp hai tay trước ngực, nhắm chặt mắt',
+    image: pose4Svg,
+    accent: PIXEL_ACCENT_PALETTE[3],
+    difficulty: 'Normal',
+  },
+  {
+    poseId: 5,
+    id: 'pose5',
+    label: 'NHÍU MÀY + NẮM ĐẤM',
+    hint: 'Nhíu mày, siết nắm đấm giơ lên',
+    image: pose5Svg,
+    accent: PIXEL_ACCENT_PALETTE[4],
+    difficulty: 'Normal',
   },
 ];

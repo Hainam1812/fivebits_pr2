@@ -109,6 +109,84 @@ const STARS_LAYOUT = [
   { x: 270, y: 56, phase: 2.6 },
 ];
 
+const skyCache: Partial<Record<ThemeName, HTMLCanvasElement>> = {};
+const birdSpriteCache: Partial<Record<ThemeName, HTMLCanvasElement[]>> = {};
+
+function getSkyLayer(theme: ThemeName, groundY: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = skyCache[theme];
+  if (cached && cached.height === groundY) return cached;
+
+  const w = BIRD_CONFIG.LOGICAL_WIDTH;
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = groundY;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  if (theme === 'pixel') {
+    // Bầu trời đêm Midnight
+    octx.fillStyle = '#0C1020';
+    octx.fillRect(0, 0, w, groundY);
+
+    // Trăng lưỡi liềm pixel
+    octx.fillStyle = '#E8C27A';
+    octx.fillRect(268, 16, 10, 2);
+    octx.fillRect(264, 18, 8, 2);
+    octx.fillRect(262, 20, 6, 4);
+    octx.fillRect(262, 24, 5, 4);
+    octx.fillRect(264, 28, 8, 2);
+    octx.fillRect(268, 30, 10, 2);
+  } else {
+    // Navy Classic: Gradient nền navy + vầng sáng tím/teal tĩnh
+    const grad = octx.createLinearGradient(0, 0, 0, groundY);
+    grad.addColorStop(0, '#0B1126');
+    grad.addColorStop(1, '#131B3D');
+    octx.fillStyle = grad;
+    octx.fillRect(0, 0, w, groundY);
+
+    octx.fillStyle = 'rgba(139, 92, 246, 0.14)';
+    octx.fillRect(10, 8, 96, 60);
+    octx.fillStyle = 'rgba(20, 184, 166, 0.10)';
+    octx.fillRect(200, groundY - 68, 110, 60);
+  }
+
+  skyCache[theme] = off;
+  return off;
+}
+
+function getBirdSprites(theme: ThemeName): HTMLCanvasElement[] | null {
+  if (typeof document === 'undefined') return null;
+  const cached = birdSpriteCache[theme];
+  if (cached) return cached;
+
+  const palette = theme === 'pixel' ? PIXEL_BIRD_PALETTE : NAVY_BIRD_PALETTE;
+  const sprites = BIRD_FRAMES.map((frame) => {
+    const rows = frame.length;
+    const cols = frame[0].length;
+    const off = document.createElement('canvas');
+    off.width = cols;
+    off.height = rows;
+    const octx = off.getContext('2d');
+    if (octx) {
+      for (let y = 0; y < rows; y++) {
+        const row = frame[y];
+        for (let x = 0; x < cols; x++) {
+          const color = palette[row[x]];
+          if (color) {
+            octx.fillStyle = color;
+            octx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+    }
+    return off;
+  });
+
+  birdSpriteCache[theme] = sprites;
+  return sprites;
+}
+
 export function drawSceneBackground(
   ctx: CanvasRenderingContext2D,
   theme: ThemeName,
@@ -120,19 +198,23 @@ export function drawSceneBackground(
   const h = BIRD_CONFIG.LOGICAL_HEIGHT;
   const groundY = h - BIRD_CONFIG.GROUND_HEIGHT;
 
-  if (theme === 'pixel') {
-    // Bầu trời đêm Midnight
-    ctx.fillStyle = '#0C1020';
-    ctx.fillRect(0, 0, w, groundY);
+  const cachedSky = getSkyLayer(theme, groundY);
+  if (cachedSky) {
+    ctx.drawImage(cachedSky, 0, 0);
+  }
 
-    // Trăng lưỡi liềm pixel
-    ctx.fillStyle = '#E8C27A';
-    ctx.fillRect(268, 16, 10, 2);
-    ctx.fillRect(264, 18, 8, 2);
-    ctx.fillRect(262, 20, 6, 4);
-    ctx.fillRect(262, 24, 5, 4);
-    ctx.fillRect(264, 28, 8, 2);
-    ctx.fillRect(268, 30, 10, 2);
+  if (theme === 'pixel') {
+    if (!cachedSky) {
+      ctx.fillStyle = '#0C1020';
+      ctx.fillRect(0, 0, w, groundY);
+      ctx.fillStyle = '#E8C27A';
+      ctx.fillRect(268, 16, 10, 2);
+      ctx.fillRect(264, 18, 8, 2);
+      ctx.fillRect(262, 20, 6, 4);
+      ctx.fillRect(262, 24, 5, 4);
+      ctx.fillRect(264, 28, 8, 2);
+      ctx.fillRect(268, 30, 10, 2);
+    }
 
     // Sao nhấp nháy
     for (let i = 0; i < STARS_LAYOUT.length; i++) {
@@ -170,18 +252,10 @@ export function drawSceneBackground(
       ctx.fillRect(base + 74, groundY - 20, 28, 6);
     }
   } else {
-    // Navy Classic: Gradient nền navy + vầng sáng tím/teal + mây mềm
-    const grad = ctx.createLinearGradient(0, 0, 0, groundY);
-    grad.addColorStop(0, '#0B1126');
-    grad.addColorStop(1, '#131B3D');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, groundY);
-
-    // Vầng sáng tím góc trên trái & teal góc dưới phải
-    ctx.fillStyle = 'rgba(139, 92, 246, 0.14)';
-    ctx.fillRect(10, 8, 96, 60);
-    ctx.fillStyle = 'rgba(20, 184, 166, 0.10)';
-    ctx.fillRect(200, groundY - 68, 110, 60);
+    if (!cachedSky) {
+      ctx.fillStyle = '#0F1632';
+      ctx.fillRect(0, 0, w, groundY);
+    }
 
     // Mây pixel mềm trôi chậm (parallax 0.22x)
     const cloudOffset = Math.floor(scrollDistance * 0.22) % 180;
@@ -245,10 +319,11 @@ export function drawGround(
 export function drawPillar(
   ctx: CanvasRenderingContext2D,
   pillar: Pillar,
-  theme: ThemeName
+  theme: ThemeName,
+  interpX: number = pillar.x
 ): void {
   const groundY = BIRD_CONFIG.LOGICAL_HEIGHT - BIRD_CONFIG.GROUND_HEIGHT;
-  const x = Math.round(pillar.x);
+  const x = Math.round(interpX);
   const w = pillar.width;
   const h = Math.round(pillar.height);
   const topY = groundY - h;
@@ -316,8 +391,8 @@ export function drawBird(
 ): void {
   if (blinkingHidden) return;
 
-  const frame = BIRD_FRAMES[frameIndex % BIRD_FRAMES.length];
-  const palette = theme === 'pixel' ? PIXEL_BIRD_PALETTE : NAVY_BIRD_PALETTE;
+  const idx = frameIndex % BIRD_FRAMES.length;
+  const frame = BIRD_FRAMES[idx];
   const rows = frame.length;
   const cols = frame[0].length;
 
@@ -333,14 +408,20 @@ export function drawBird(
   const offsetX = -cols / 2;
   const offsetY = -rows / 2;
 
-  for (let y = 0; y < rows; y++) {
-    const row = frame[y];
-    for (let x = 0; x < cols; x++) {
-      const ch = row[x];
-      const color = palette[ch];
-      if (color) {
-        ctx.fillStyle = color;
-        ctx.fillRect(offsetX + x, offsetY + y, 1, 1);
+  const sprites = getBirdSprites(theme);
+  if (sprites && sprites[idx]) {
+    ctx.drawImage(sprites[idx], offsetX, offsetY);
+  } else {
+    const palette = theme === 'pixel' ? PIXEL_BIRD_PALETTE : NAVY_BIRD_PALETTE;
+    for (let y = 0; y < rows; y++) {
+      const row = frame[y];
+      for (let x = 0; x < cols; x++) {
+        const ch = row[x];
+        const color = palette[ch];
+        if (color) {
+          ctx.fillStyle = color;
+          ctx.fillRect(offsetX + x, offsetY + y, 1, 1);
+        }
       }
     }
   }

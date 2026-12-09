@@ -4,16 +4,17 @@ import {
   resolveMemeAccent,
   resolveMemeDifficulty,
 } from '../config';
-import type { TeachableModelState } from '../hooks/useTeachableModel';
+import type { PoseEngineHookState } from '../hooks/usePoseEngine';
 import { sfx } from '../lib/sfx';
 import type { HighScoreData, MemeDifficulty, MemeItem, ThemeName } from '../types';
+import { PixelBar } from './PixelBar';
 import { PixelButton } from './PixelButton';
 import { PixelCheckIcon, PixelWarningIcon } from './PixelIcons';
 import { useTheme } from './ThemeProvider';
 
 interface MemeSelectProps {
   highScores: HighScoreData;
-  modelState: TeachableModelState;
+  modelState: PoseEngineHookState;
   selectedMemeId?: string | null;
   onSelectMeme: (meme: MemeItem) => void;
 }
@@ -33,7 +34,7 @@ const DIFFICULTY_PILL_CLASSES: Record<MemeDifficulty, string> = {
   Hard: 'bg-[#FF4D4D]/15 text-[#FF4D4D] border-[#FF4D4D]/50',
 };
 
-const MemeCard: React.FC<MemeCardProps> = ({
+const MemeSelectCard: React.FC<MemeCardProps> = ({
   meme,
   index,
   theme,
@@ -98,10 +99,14 @@ const MemeCard: React.FC<MemeCardProps> = ({
           {difficulty}
         </span>
 
-        {isCleared && (
+        {isCleared ? (
           <span className="inline-flex items-center gap-1 font-display font-bold text-xs text-[var(--accent-success)]">
             <PixelCheckIcon size={15} />
             <span>ĐẠT</span>
+          </span>
+        ) : (
+          <span className="font-numeric text-[10px] text-[var(--text-secondary)]">
+            POSE {meme.poseId}
           </span>
         )}
       </div>
@@ -132,7 +137,7 @@ const MemeCard: React.FC<MemeCardProps> = ({
       <div className="flex flex-col gap-1.5">
         <h2
           className={[
-            'font-display font-bold text-base sm:text-lg leading-snug transition-colors',
+            'font-display font-bold text-sm sm:text-base leading-snug transition-colors',
             theme === 'pixel' && (isSelected || isCleared)
               ? 'bg-[#E8C27A] text-[#070A15] px-2 py-0.5 rounded-[5px] border-2 border-[#070A15] inline-block w-fit'
               : 'text-[var(--text-primary)]',
@@ -140,11 +145,8 @@ const MemeCard: React.FC<MemeCardProps> = ({
         >
           {meme.label}
         </h2>
-        <p className="font-body font-medium text-sm text-[var(--text-secondary)] leading-snug">
+        <p className="font-body font-medium text-xs sm:text-sm text-[var(--text-secondary)] leading-snug">
           {meme.hint}
-        </p>
-        <p className="font-body font-semibold text-xs text-[var(--accent-info)] mt-0.5">
-          Lớp: {meme.className}
         </p>
       </div>
     </button>
@@ -163,69 +165,82 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
     <section className="relative z-10 max-w-6xl mx-auto px-4 py-6 sm:py-8">
       <div className="text-center mb-6 sm:mb-8">
         <h1 className="font-display font-extrabold text-2xl sm:text-4xl text-[var(--text-primary)] mb-2">
-          CHỌN MEME MỤC TIÊU
+          CHỌN POSE MỤC TIÊU
         </h1>
         <p className="font-body font-semibold text-base sm:text-lg text-[var(--text-secondary)]">
-          Bấm vào một thẻ meme để bật camera và bắt đầu thử thách{' '}
+          Bấm vào một thẻ pose để bật camera và bắt đầu thử thách{' '}
           <span className="font-numeric text-xs sm:text-sm text-[var(--accent-primary)]">
             30s
           </span>
         </p>
+
+        {!modelState.isLoading && !modelState.errorCode && !modelState.hasDataset && (
+          <p className="mt-2 inline-block theme-subpanel px-3 py-1 font-body font-semibold text-xs text-[var(--accent-info)]">
+            Chưa có dataset, đang dùng luật
+          </p>
+        )}
       </div>
 
-      {/* Friendly Model Alert Banner */}
+      {/* Model Loading Progress */}
+      {modelState.isLoading && (
+        <div className="theme-panel p-4 sm:p-5 mb-6 max-w-xl mx-auto flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-display font-bold text-sm text-[var(--accent-primary)]">
+              {modelState.loadingStatus}
+            </span>
+            <span className="font-body text-xs text-[var(--text-secondary)]">
+              Lần đầu tải hơi lâu
+            </span>
+          </div>
+          <PixelBar
+            value={modelState.loadingProgress / 100}
+            label="TIẾN TRÌNH MEDIAPIPE"
+            showThreshold={false}
+            mode="loading"
+          />
+        </div>
+      )}
+
+      {/* Friendly MediaPipe Error Banner */}
       {modelState.errorCode && (
         <div className="theme-alert p-4 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <PixelWarningIcon size={24} className="mt-0.5" />
             <div>
               <p className="font-display font-bold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
-                {modelState.errorCode === 'PLACEHOLDER_URL'
-                  ? 'CHƯA CẤU HÌNH MODEL_URL'
-                  : modelState.errorCode === 'LOCAL_MODEL_MISSING'
-                    ? 'CHƯA CÓ FILE TRONG public/model/'
-                    : 'CẢNH BÁO TẢI MODEL'}
+                KHÔNG TẢI ĐƯỢC MEDIAPIPE
               </p>
               <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] leading-snug">
                 {modelState.errorMessage}
               </p>
             </div>
           </div>
-          {modelState.errorCode !== 'PLACEHOLDER_URL' && (
-            <PixelButton
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                void modelState.retryLoad();
-              }}
-            >
-              THỬ TẢI LẠI
-            </PixelButton>
-          )}
+          <PixelButton
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              void modelState.retryLoad();
+            }}
+          >
+            THỬ TẢI LẠI
+          </PixelButton>
         </div>
       )}
 
-      {/* Label Mismatch Warning */}
-      {!modelState.errorCode &&
-        modelState.modelLabels.length > 0 &&
-        MEMES.some((m) => !modelState.modelLabels.includes(m.className)) && (
-          <div className="theme-alert p-4 mb-6 flex items-start gap-3">
-            <PixelWarningIcon size={24} className="mt-0.5" />
-            <div>
-              <p className="font-display font-bold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
-                LƯU Ý TÊN LỚP MODEL
-              </p>
-              <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] leading-snug">
-                Model đã nạp có các lớp: {modelState.modelLabels.join(', ')}. Hãy đảm bảo `className` trong src/config.ts khớp chính xác với tên lớp trong model của bạn.
-              </p>
-            </div>
-          </div>
-        )}
+      {/* Soft PoseLandmarker Warning */}
+      {!modelState.errorCode && modelState.poseWarning && (
+        <div className="theme-subpanel p-3.5 mb-6 flex items-center gap-3 border-[var(--accent-warn)]">
+          <PixelWarningIcon size={20} />
+          <p className="font-body font-medium text-xs sm:text-sm text-[var(--text-primary)]">
+            {modelState.poseWarning}
+          </p>
+        </div>
+      )}
 
-      {/* Meme Card Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      {/* 5 Pose Cards Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
         {MEMES.map((meme, index) => (
-          <MemeCard
+          <MemeSelectCard
             key={meme.id}
             meme={meme}
             index={index}

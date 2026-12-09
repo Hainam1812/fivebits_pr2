@@ -6,6 +6,10 @@ export type ThemeName = 'pixel' | 'navy';
 
 export type MemeDifficulty = 'Easy' | 'Normal' | 'Hard';
 
+export type PoseId = 1 | 2 | 3 | 4 | 5;
+
+export type PoseMode = 'hybrid' | 'rule' | 'knn';
+
 export type BirdGamePhase =
   | 'READY'
   | 'COUNTDOWN'
@@ -14,10 +18,7 @@ export type BirdGamePhase =
   | 'GAMEOVER';
 
 export type ModelErrorCode =
-  | 'PLACEHOLDER_URL'
-  | 'LOCAL_MODEL_MISSING'
-  | 'SCRIPT_NOT_LOADED'
-  | 'MODEL_LOAD_ERROR'
+  | 'MEDIAPIPE_LOAD_ERROR'
   | null;
 
 export type CameraErrorCode =
@@ -27,18 +28,13 @@ export type CameraErrorCode =
   | null;
 
 export interface MemeItem {
+  poseId: PoseId;
   id: string;
   label: string;
-  className: string;
   hint: string;
   image: string;
   accent?: string;
   difficulty?: MemeDifficulty;
-}
-
-export interface PredictionResult {
-  className: string;
-  probability: number;
 }
 
 export interface GameResult {
@@ -59,12 +55,78 @@ export interface BirdHighScoreData {
 
 export type BirdControlMode = 'pose' | 'space';
 
-export interface PoseDebugStats {
-  allPredictions: PredictionResult[];
-  ema: number;
+export interface PoseSettings {
+  mode: PoseMode;
+  threshold: number; // 0.30 .. 0.99
+  knnK: number; // 1 .. 25
+  usePose: boolean;
+  lowPower: boolean;
+  showSkeleton: boolean;
+}
+
+export interface DatasetCounts {
+  face: number;
+  hand: number;
+  faceByClass: Record<string, number>;
+  handByClass: Record<string, number>;
+}
+
+export interface DatasetLoadResult {
+  face: number;
+  hand: number;
+  skipped: number;
+}
+
+export interface PoseTargetSnapshot {
+  id: PoseId | null;
+  score: number;
+  face: number;
+  hand: number;
+  faceThr: number;
+  handThr: number;
+  faceOk: boolean;
+  handOk: boolean;
+  passedRaw: boolean;
   passed: boolean;
+}
+
+export interface PoseScoresDetail {
+  faceFinal: Record<string, number>;
+  faceRule: Record<string, number>;
+  faceKnn: Record<string, number | null>;
+  handFinal: Record<string, number>;
+  handRule: Record<string, number>;
+  handKnn: Record<string, number | null>;
+  knnFaceTop: [string, number] | null;
+  knnHandTop: [string, number] | null;
+  knnActive: boolean;
+}
+
+export interface PoseEngineSnapshot {
+  hasFace: boolean;
+  handCount: number;
+  hasPose: boolean;
+  stable: PoseId | null;
+  bestId: PoseId | null;
+  bestScore: number;
+  streak: number;
+  holdNeeded: number;
+  target: PoseTargetSnapshot;
+  scores: PoseScoresDetail;
+  inferMs: number;
+  fps: number;
+  mode: PoseMode;
+  threshold: number;
+  delegateUsed: 'GPU' | 'CPU';
+  poseAvailable: boolean;
+  usePose: boolean;
+  lowPower: boolean;
+}
+
+export interface PoseDebugStats {
+  snapshot: PoseEngineSnapshot | null;
+  passedRaw: boolean;
   holdingLift: boolean;
   inGracePeriod: boolean;
-  stableCount: number;
   predictMs: number;
 }

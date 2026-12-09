@@ -263,7 +263,7 @@ const PixelPropSvg: React.FC<{
   );
 };
 
-export const PixelBackground: React.FC = () => {
+export const PixelBackground: React.FC = React.memo(() => {
   const { theme } = useTheme();
   const [particles, setParticles] = useState<BurstParticle[]>([]);
   const [activePropId, setActivePropId] = useState<string | null>(null);
@@ -445,7 +445,7 @@ export const PixelBackground: React.FC = () => {
           </svg>
 
           {/* Walking Pixel Cat along bottom */}
-          <div className="absolute bottom-2 left-0 animate-cat-walk">
+          <div className="absolute bottom-2 left-0 animate-cat-walk will-change-transform">
             <svg
               width="36"
               height="24"
@@ -522,4 +522,4 @@ export const PixelBackground: React.FC = () => {
       )}
     </>
   );
-};
+});

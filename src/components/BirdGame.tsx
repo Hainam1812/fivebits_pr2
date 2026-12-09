@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BIRD_CONFIG, MEMES, THRESHOLD } from '../config';
+import { BIRD_CONFIG, MEMES } from '../config';
 import { useBirdGameLoop } from '../hooks/useBirdGameLoop';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { usePoseControl } from '../hooks/usePoseControl';
-import type { TeachableModelState } from '../hooks/useTeachableModel';
+import type { PoseEngineHookState } from '../hooks/usePoseEngine';
 import { sfx } from '../lib/sfx';
 import { loadBirdHighScore, saveBirdHighScore } from '../lib/storage';
 import type { BirdControlMode, BirdGamePhase, MemeItem } from '../types';
@@ -18,10 +18,11 @@ import {
   PixelPlayIcon,
   PixelWarningIcon,
 } from './PixelIcons';
+import { PoseDebugPanel } from './PoseDebugPanel';
 import { useTheme } from './ThemeProvider';
 
 interface BirdGameProps {
-  modelState: TeachableModelState;
+  modelState: PoseEngineHookState;
   debugMode: boolean;
   shortcutsDisabled?: boolean;
   onActivePlayChange?: (active: boolean) => void;
@@ -50,13 +51,14 @@ export const BirdGame: React.FC<BirdGameProps> = ({
   const { theme } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const cameraHostRef = useRef<HTMLDivElement | null>(null);
+  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
+  const skeletonCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Chế độ điều khiển: 'pose' (Camera + Teachable Machine) hoặc 'space' (Chế độ thử)
+  // Chế độ điều khiển: 'pose' (MediaPipe Pose) hoặc 'space' (Chế độ thử)
   const [controlMode, setControlMode] = useState<BirdControlMode>('pose');
   const [manualFlap, setManualFlap] = useState(false);
 
-  // Chọn bộ meme trước khi chơi (mặc định tất cả, ít nhất 1)
+  // Chọn bộ meme trước khi chơi (mặc định tất cả 5 pose, ít nhất 1)
   const [selectedMemeIds, setSelectedMemeIds] = useState<string[]>(() =>
     MEMES.map((m) => m.id)
   );
@@ -84,38 +86,48 @@ export const BirdGame: React.FC<BirdGameProps> = ({
   const { isFullscreen, isPseudoFullscreen, toggleFullscreen } =
     useFullscreen(containerRef);
 
-  const phaseForPoseRef = useRef<BirdGamePhase>('READY');
   const [phaseMirror, setPhaseMirror] = useState<BirdGamePhase>('READY');
+  const setFlappingInputRef = useRef<(flapping: boolean) => void>(() => {});
+  const poseFlappingRef = useRef(false);
 
-  // Hook điều khiển bằng Pose (tái sử dụng modelState dùng chung, camera 4:3, EMA + HOLD)
+  const handlePoseFlapChange = useCallback((flapping: boolean) => {
+    poseFlappingRef.current = flapping;
+    if (controlMode === 'pose') {
+      setFlappingInputRef.current(flapping);
+    }
+  }, [controlMode]);
+
+  // Hook điều khiển bằng MediaPipe Pose (tái sử dụng model & camera dùng chung)
   const pose = usePoseControl({
     enabled: controlMode === 'pose',
     phase: phaseMirror,
-    targetClassName: targetMeme.className,
+    targetPoseId: targetMeme.poseId,
     modelState,
-    cameraHostRef,
+    videoRef: cameraVideoRef,
+    skeletonCanvasRef,
     debugMode,
+    onFlapChange: handlePoseFlapChange,
   });
 
   const resetForMemeChangeRef = useRef(pose.resetForMemeChange);
   resetForMemeChangeRef.current = pose.resetForMemeChange;
 
-  // Đổi meme CHỈ khi vượt qua 1 cột (onPillarPassed)
+  // Đổi pose CHỈ khi vượt qua 1 cột (onPillarPassed), khác pose hiện tại
   const handlePillarPassed = useCallback((_newScore: number) => {
     const pool = activePoolRef.current;
+    let nextPoseId = targetMemeRef.current.poseId;
     if (pool.length > 1) {
       const next = pickRandomMeme(pool, targetMemeRef.current.id);
       targetMemeRef.current = next;
+      nextPoseId = next.poseId;
       setTargetMeme(next);
       setMemeChangeSeq((seq) => seq + 1);
     }
-    // Reset EMA, bộ ổn định, HOLD_MS và bật khoảng ân hạn ~300ms
-    resetForMemeChangeRef.current();
+    resetForMemeChangeRef.current(nextPoseId);
   }, []);
 
   const handlePhaseChange = useCallback(
     (nextPhase: BirdGamePhase) => {
-      phaseForPoseRef.current = nextPhase;
       setPhaseMirror(nextPhase);
       const active =
         nextPhase === 'COUNTDOWN' ||
@@ -144,19 +156,22 @@ export const BirdGame: React.FC<BirdGameProps> = ({
     onPhaseChange: handlePhaseChange,
   });
 
-  // Giao diện đầu vào thống nhất (isFlapping) cho cả Pose và Space/chạm
-  const effectiveFlapping =
-    phase === 'PLAYING'
-      ? controlMode === 'pose'
-        ? pose.isFlapping
-        : manualFlap
-      : false;
+  setFlappingInputRef.current = setFlappingInput;
 
+  // Đồng bộ đầu vào bay khi dùng Space hoặc chuyển phase
   useEffect(() => {
-    setFlappingInput(effectiveFlapping);
-  }, [effectiveFlapping, setFlappingInput]);
+    if (phase !== 'PLAYING') {
+      setFlappingInput(false);
+      return;
+    }
+    if (controlMode === 'space') {
+      setFlappingInput(manualFlap);
+    } else {
+      setFlappingInput(poseFlappingRef.current);
+    }
+  }, [phase, controlMode, manualFlap, setFlappingInput]);
 
-  // Reset manualFlap khi không ở trạng thái PLAYING hoặc đổi sang pose
+  // Reset manualFlap khi không PLAYING hoặc quay lại Pose
   useEffect(() => {
     if (phase !== 'PLAYING' || controlMode !== 'space') {
       setManualFlap(false);
@@ -193,8 +208,9 @@ export const BirdGame: React.FC<BirdGameProps> = ({
     controlMode === 'pose' &&
     (modelState.isLoading || Boolean(modelState.errorCode) || Boolean(pose.cameraError));
 
+  const poseCameraReady = pose.cameraReady;
   const startRound = useCallback(() => {
-    if (controlMode === 'pose' && (hasPoseBlocker || !pose.cameraReady)) {
+    if (controlMode === 'pose' && (hasPoseBlocker || !poseCameraReady)) {
       return;
     }
     const firstMeme = pickRandomMeme(activePoolRef.current);
@@ -203,9 +219,9 @@ export const BirdGame: React.FC<BirdGameProps> = ({
     setMemeChangeSeq((seq) => seq + 1);
     setIsNewBest(false);
     setManualFlap(false);
-    pose.resetForMemeChange();
+    resetForMemeChangeRef.current(firstMeme.poseId);
     startLoop();
-  }, [controlMode, hasPoseBlocker, pose, startLoop]);
+  }, [controlMode, hasPoseBlocker, poseCameraReady, startLoop]);
 
   const handleEnableSpaceFallback = useCallback(() => {
     sfx.playClick();
@@ -223,7 +239,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
     setSelectedMemeIds((prev) => {
       const exists = prev.includes(id);
       if (exists) {
-        if (prev.length <= 1) return prev; // Ít nhất 1 meme
+        if (prev.length <= 1) return prev;
         sfx.playClick();
         const next = prev.filter((item) => item !== id);
         if (targetMeme.id === id) {
@@ -249,6 +265,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
         target &&
         (target.tagName === 'BUTTON' ||
           target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
           target.tagName === 'TEXTAREA');
 
       if (e.code === 'Space') {
@@ -278,7 +295,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
         return;
       }
 
-      if (e.code === 'KeyF' && !e.repeat) {
+      if (e.code === 'KeyF' && !e.repeat && !isInteractiveButton) {
         e.preventDefault();
         toggleFullscreen();
       }
@@ -325,12 +342,18 @@ export const BirdGame: React.FC<BirdGameProps> = ({
     setManualFlap(false);
   };
 
-  const missingLabels = useMemo(() => {
-    if (modelState.modelLabels.length === 0) return [];
-    return activeMemePool.filter(
-      (m) => !modelState.modelLabels.includes(m.className)
-    );
-  }, [activeMemePool, modelState.modelLabels]);
+  const birdDebugStatusText =
+    controlMode === 'space'
+      ? manualFlap
+        ? 'ĐẠT (SPACE)'
+        : 'KHÔNG (SPACE)'
+      : pose.inGracePeriod
+        ? 'ÂN HẠN (~300ms)'
+        : pose.debugStats.passedRaw
+          ? 'ĐẠT (passedRaw)'
+          : pose.debugStats.holdingLift
+            ? 'GIỮ (HOLD_MS)'
+            : 'KHÔNG';
 
   return (
     <section className="relative z-10 w-full max-w-6xl mx-auto px-3 sm:px-5 py-4 pb-20 md:pb-6">
@@ -369,15 +392,15 @@ export const BirdGame: React.FC<BirdGameProps> = ({
             onPointerUp={handleCanvasPointerRelease}
             onPointerCancel={handleCanvasPointerRelease}
             className={[
-              'w-full h-full pixelated block touch-none',
+              'w-full h-full pixelated block touch-none transform-gpu',
               controlMode === 'space' ? 'cursor-pointer' : 'cursor-default',
             ].join(' ')}
           />
 
-          {/* Lớp HUD tách biệt (không che vùng chim & cột ở giữa/trái) */}
+          {/* Lớp HUD tách biệt */}
           <div className="absolute inset-0 pointer-events-none p-2 sm:p-4 flex flex-col justify-between">
             <div className="flex items-start justify-between gap-2 sm:gap-3">
-              {/* HUD GÓC TRÊN TRÁI: Điểm, Best, 3 Tim, Nhãn chế độ, Pause & Fullscreen */}
+              {/* HUD GÓC TRÊN TRÁI */}
               <div className="flex flex-col gap-1.5 sm:gap-2 items-start">
                 <div className="theme-subpanel px-2.5 py-1 sm:px-4 sm:py-2 flex flex-wrap items-center gap-2.5 sm:gap-4 pointer-events-auto">
                   <div className="flex items-baseline gap-1.5">
@@ -473,10 +496,12 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                 </div>
               </div>
 
-              {/* HUD GÓC TRÊN PHẢI: Ô Camera 4:3 + Thẻ MEME HIỆN TẠI (luôn mount để giữ webcam khi đổi theme/fullscreen) */}
+              {/* HUD GÓC TRÊN PHẢI: Ô Camera 4:3 + Thẻ MEME HIỆN TẠI */}
               <div className="w-[23%] min-w-[96px] max-w-[186px] flex flex-col gap-1.5 sm:gap-2 shrink-0 pointer-events-auto">
                 <CameraBox
-                  cameraHostRef={cameraHostRef}
+                  videoRef={cameraVideoRef}
+                  skeletonCanvasRef={skeletonCanvasRef}
+                  showSkeleton={modelState.settings.showSkeleton}
                   controlMode={controlMode}
                   cameraReady={pose.cameraReady}
                   cameraError={pose.cameraError}
@@ -486,6 +511,13 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                   meme={targetMeme}
                   memeChangeSeq={memeChangeSeq}
                   similarity={pose.similarity}
+                  threshold={modelState.settings.threshold}
+                  faceScore={pose.faceScore}
+                  handScore={pose.handScore}
+                  faceThr={pose.faceThr}
+                  handThr={pose.handThr}
+                  faceOk={pose.faceOk}
+                  handOk={pose.handOk}
                   controlMode={controlMode}
                   isFlapping={pose.isFlapping}
                   inGracePeriod={pose.inGracePeriod}
@@ -494,18 +526,17 @@ export const BirdGame: React.FC<BirdGameProps> = ({
             </div>
           </div>
 
-          {/* MÀN HÌNH ĐANG TẢI MODEL (khi dùng chế độ Pose) */}
+          {/* MÀN HÌNH ĐANG TẢI MEDIAPIPE */}
           {controlMode === 'pose' &&
             modelState.isLoading &&
             phase === 'READY' && (
               <div className="absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[#070A15]/70 overflow-y-auto">
                 <div className="theme-panel p-4 sm:p-7 max-w-md w-full text-center flex flex-col items-center gap-3.5 animate-soft-zoom">
                   <p className="font-display font-bold text-base sm:text-xl text-[var(--accent-primary)]">
-                    ĐANG TẢI MODEL...
+                    {modelState.loadingStatus}
                   </p>
                   <p className="font-body font-medium text-xs sm:text-sm text-[var(--text-secondary)]">
-                    Đang nạp mạng nơ-ron Teachable Machine vào trình duyệt (chỉ
-                    tải một lần).
+                    Đang nạp MediaPipe vào trình duyệt (Lần đầu tải hơi lâu, chỉ tải một lần).
                   </p>
                   <PixelBar
                     value={modelState.loadingProgress / 100}
@@ -524,7 +555,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
               </div>
             )}
 
-          {/* MÀN HÌNH LỖI MODEL / CAMERA THÂN THIỆN + NÚT CHẾ ĐỘ THỬ (SPACE) */}
+          {/* MÀN HÌNH LỖI MODEL / CAMERA + NÚT CHẾ ĐỘ THỬ (SPACE) */}
           {controlMode === 'pose' &&
             !modelState.isLoading &&
             (modelState.errorCode || pose.cameraError) &&
@@ -533,35 +564,31 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                 <div className="theme-alert p-4 sm:p-6 max-w-md w-full text-center flex flex-col items-center gap-3 animate-soft-zoom">
                   <PixelWarningIcon size={36} />
                   <h2 className="font-display font-extrabold text-base sm:text-xl text-[var(--accent-danger)]">
-                    {modelState.errorCode === 'PLACEHOLDER_URL'
-                      ? 'MODEL_URL CHƯA ĐƯỢC THAY'
-                      : modelState.errorCode
-                        ? 'KHÔNG TẢI ĐƯỢC MODEL'
-                        : pose.cameraError === 'PERMISSION_DENIED'
-                          ? 'TỪ CHỐI QUYỀN CAMERA'
-                          : pose.cameraError === 'NO_CAMERA'
-                            ? 'KHÔNG TÌM THẤY CAMERA'
-                            : 'CHƯA BẬT ĐƯỢC CAMERA'}
+                    {modelState.errorCode === 'MEDIAPIPE_LOAD_ERROR'
+                      ? 'KHÔNG TẢI ĐƯỢC MEDIAPIPE'
+                      : pose.cameraError === 'PERMISSION_DENIED'
+                        ? 'TỪ CHỐI QUYỀN CAMERA'
+                        : pose.cameraError === 'NO_CAMERA'
+                          ? 'KHÔNG TÌM THẤY CAMERA'
+                          : 'CHƯA BẬT ĐƯỢC CAMERA'}
                   </h2>
                   <p className="font-body font-medium text-xs sm:text-sm text-[var(--text-primary)] leading-snug">
                     {modelState.errorMessage ?? pose.cameraErrorMsg}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2.5 w-full mt-1">
-                    {modelState.errorCode !== 'PLACEHOLDER_URL' && (
-                      <PixelButton
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          if (modelState.errorCode) {
-                            void modelState.retryLoad();
-                          } else {
-                            pose.retryCamera();
-                          }
-                        }}
-                      >
-                        THỬ LẠI
-                      </PixelButton>
-                    )}
+                    <PixelButton
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        if (modelState.errorCode) {
+                          void modelState.retryLoad();
+                        } else {
+                          pose.retryCamera();
+                        }
+                      }}
+                    >
+                      THỬ LẠI
+                    </PixelButton>
                     <PixelButton
                       variant="gold"
                       size="sm"
@@ -574,14 +601,14 @@ export const BirdGame: React.FC<BirdGameProps> = ({
               </div>
             )}
 
-          {/* MÀN HÌNH READY (CHỌN BỘ MEME + NHẮC CAMERA + QUYỀN RIÊNG TƯ) */}
+          {/* MÀN HÌNH READY */}
           {phase === 'READY' && !hasPoseBlocker && (
             <div className="absolute inset-0 z-20 flex items-center justify-center p-2.5 sm:p-4 bg-[#070A15]/45 overflow-y-auto">
               <div className="theme-panel p-3.5 sm:p-5 max-w-lg w-full text-center flex flex-col items-center gap-2.5 sm:gap-3 animate-soft-zoom my-auto">
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <span className="font-display font-bold text-[11px] sm:text-xs uppercase tracking-[0.06em] text-[var(--accent-primary)]">
                     {controlMode === 'pose'
-                      ? 'ĐIỀU KHIỂN BẰNG POSE'
+                      ? 'ĐIỀU KHIỂN BẰNG POSE (MEDIAPIPE)'
                       : 'CHẾ ĐỘ THỬ (SPACE)'}
                   </span>
                 </div>
@@ -593,10 +620,10 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                 {controlMode === 'pose' ? (
                   <p className="font-body font-semibold text-xs sm:text-sm text-[var(--text-secondary)] leading-snug">
                     <span className="text-[var(--accent-info)] font-bold">
-                      Hãy cho thấy mặt trong khung camera.
+                      Hãy cho thấy mặt và tay trong khung camera.
                     </span>{' '}
-                    Giữ đúng meme mục tiêu để bay lên, thả pose để hạ xuống. Vượt
-                    mỗi cột sẽ đổi sang meme mới!
+                    Giữ đúng pose mục tiêu để bay lên, thả pose để hạ xuống. Vượt
+                    mỗi cột sẽ đổi sang pose mới!
                   </p>
                 ) : (
                   <p className="font-body font-semibold text-xs sm:text-sm text-[var(--text-secondary)] leading-snug">
@@ -608,16 +635,28 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                     <span className="text-[var(--accent-primary)] font-bold">
                       CHẠM GIỮ
                     </span>{' '}
-                    màn hình để bay lên. Meme vẫn đổi khi qua cột để thử giao
+                    màn hình để bay lên. Pose vẫn đổi khi qua cột để thử giao
                     diện (chưa lưu kỷ lục).
                   </p>
                 )}
 
-                {/* Chọn bộ meme trước khi chơi */}
+                {/* Cảnh báo nhẹ PoseLandmarker hoặc thông báo dataset */}
+                {controlMode === 'pose' && modelState.poseWarning && (
+                  <p className="font-body font-medium text-[11px] text-[var(--accent-warn)] leading-tight">
+                    {modelState.poseWarning}
+                  </p>
+                )}
+                {controlMode === 'pose' && !modelState.hasDataset && (
+                  <p className="font-body font-semibold text-[11px] text-[var(--accent-info)] leading-tight">
+                    Chưa có dataset, đang dùng luật
+                  </p>
+                )}
+
+                {/* Chọn bộ 5 pose trước khi chơi */}
                 <div className="theme-subpanel w-full p-2 sm:p-2.5 flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-[11px] sm:text-xs font-body font-bold text-[var(--text-secondary)]">
                     <span>
-                      Chọn bộ meme ({activeMemePool.length}/{MEMES.length}, tối
+                      Chọn bộ pose ({activeMemePool.length}/{MEMES.length}, tối
                       thiểu 1):
                     </span>
                   </div>
@@ -631,7 +670,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                           onClick={() => toggleMemeInPool(m.id)}
                           aria-pressed={active}
                           className={[
-                            'px-2 py-1 flex items-center gap-1.5 text-[11px] sm:text-xs font-display font-bold cursor-pointer transition-all duration-150',
+                            'px-2 py-1 flex items-center gap-1.5 text-[10px] sm:text-[11px] font-display font-bold cursor-pointer transition-all duration-150',
                             'rounded-[var(--radius-control)] border-[var(--border-width-sm)]',
                             active
                               ? theme === 'pixel'
@@ -645,20 +684,12 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                             alt=""
                             className="w-4 h-4 object-contain pixelated"
                           />
-                          <span>{m.label}</span>
+                          <span>Pose {m.poseId}</span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
-
-                {/* Cảnh báo nếu model thiếu label */}
-                {controlMode === 'pose' && missingLabels.length > 0 && (
-                  <p className="font-body font-semibold text-[11px] text-[var(--accent-warn)] leading-tight">
-                    Lưu ý: Lớp {missingLabels.map((m) => m.className).join(', ')}{' '}
-                    chưa khớp trong model ({modelState.modelLabels.join(', ')}).
-                  </p>
-                )}
 
                 <div className="flex flex-wrap items-center justify-center gap-2.5">
                   <PixelButton
@@ -685,8 +716,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
 
                 {controlMode === 'pose' && (
                   <p className="font-body text-[10px] sm:text-[11px] text-[var(--text-secondary)] leading-tight">
-                    Quyền riêng tư: Mọi xử lý chạy trực tiếp trên trình duyệt,
-                    không lưu hoặc gửi ảnh/video ra ngoài.
+                    Mọi xử lý chạy trên trình duyệt, không lưu hay gửi ảnh/video (model chỉ được tải từ CDN).
                   </p>
                 )}
               </div>
@@ -769,7 +799,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                   <div className="theme-subpanel p-3 flex items-center justify-around gap-3">
                     <div className="flex flex-col">
                       <span className="font-display font-bold text-[11px] sm:text-xs text-[var(--text-secondary)]">
-                        MEME ĐÃ BẮT CHƯỚC
+                        POSE ĐÃ VƯỢT
                       </span>
                       <span className="font-numeric text-xl text-[var(--accent-primary)] mt-1">
                         {score}
@@ -807,7 +837,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                       onClick={onExitToMimic}
                       className="animate-stagger-2 w-full sm:w-auto"
                     >
-                      VỀ CHẾ ĐỘ CŨ
+                      VỀ MIMIC
                     </PixelButton>
                   </div>
                 </div>
@@ -818,91 +848,20 @@ export const BirdGame: React.FC<BirdGameProps> = ({
 
         {/* Bảng thông số Debug (?debug=1) */}
         {debugMode && (
-          <div className="theme-subpanel mt-3 px-4 py-3 w-full flex flex-col gap-2 font-body text-xs sm:text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-              <span className="text-[var(--accent-info)] font-bold">
-                DEBUG (?debug=1) · MỤC TIÊU: {targetMeme.className} (
-                {targetMeme.label})
-              </span>
-              <div className="flex flex-wrap items-center gap-3 font-numeric text-[11px]">
-                <span className="text-[var(--text-primary)]">
-                  FPS: {debugStats.fps}
-                </span>
-                <span className="text-[var(--accent-info)]">
-                  PREDICT: {pose.debugStats.predictMs}ms
-                </span>
-                <span className="text-[var(--accent-primary)]">
-                  vy: {debugStats.vy}
-                </span>
-                <span className="text-[var(--accent-success)]">
-                  SPEED: {debugStats.scrollSpeed}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-              <span className="text-[var(--text-secondary)]">
-                EMA:{' '}
-                <span className="font-numeric text-[var(--accent-primary)]">
-                  {(pose.debugStats.ema * 100).toFixed(1)}%
-                </span>{' '}
-                (Ngưỡng {Math.round(THRESHOLD * 100)}%)
-              </span>
-              <span
-                className={
-                  pose.debugStats.passed || pose.debugStats.holdingLift
-                    ? 'text-[var(--accent-success)]'
-                    : 'text-[var(--text-secondary)]'
-                }
-              >
-                Trạng thái:{' '}
-                {controlMode === 'space'
-                  ? manualFlap
-                    ? 'ĐẠT (SPACE)'
-                    : 'KHÔNG (SPACE)'
-                  : pose.inGracePeriod
-                    ? 'ÂN HẠN (~300ms)'
-                    : pose.debugStats.passed
-                      ? 'ĐẠT'
-                      : pose.debugStats.holdingLift
-                        ? 'GIỮ (HOLD_MS)'
-                        : 'KHÔNG'}
-              </span>
-              <span className="text-[var(--text-secondary)]">
-                Ổn định:{' '}
-                <span className="font-numeric text-[var(--text-primary)]">
-                  {pose.debugStats.stableCount}/{BIRD_CONFIG.STABLE_FRAMES_BIRD}
-                </span>
-              </span>
-            </div>
-
-            {controlMode === 'pose' &&
-              pose.debugStats.allPredictions.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-[var(--border-subtle)]">
-                  {pose.debugStats.allPredictions.map((pred) => {
-                    const isTarget = pred.className === targetMeme.className;
-                    return (
-                      <div
-                        key={pred.className}
-                        className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[var(--bg-canvas)]"
-                      >
-                        <span
-                          className={
-                            isTarget
-                              ? 'text-[var(--accent-primary)] font-bold'
-                              : 'text-[var(--text-secondary)]'
-                          }
-                        >
-                          {pred.className}
-                        </span>
-                        <span className="font-numeric text-[11px] text-[var(--accent-info)]">
-                          {(pred.probability * 100).toFixed(1)}%
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+          <div className="mt-3 w-full">
+            <PoseDebugPanel
+              snapshot={pose.debugStats.snapshot}
+              targetPoseId={targetMeme.poseId}
+              targetLabel={targetMeme.label}
+              delegateUsed={modelState.delegateUsed}
+              poseAvailable={modelState.poseAvailable}
+              birdExtra={{
+                fps: debugStats.fps,
+                vy: debugStats.vy,
+                scrollSpeed: debugStats.scrollSpeed,
+                statusText: birdDebugStatusText,
+              }}
+            />
           </div>
         )}
       </div>

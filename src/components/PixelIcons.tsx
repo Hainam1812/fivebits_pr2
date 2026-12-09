@@ -357,3 +357,26 @@ export const PixelFaceIcon: React.FC<IconProps> = ({ size = 20, className = '' }
     <rect x="5" y="10" width="6" height="2" fill="#070A15" />
   </svg>
 );
+
+export const PixelGearIcon: React.FC<IconProps> = ({ size = 18, className = '' }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    shapeRendering="crispEdges"
+    className={`pixelated shrink-0 ${className}`}
+    aria-hidden="true"
+  >
+    <rect x="6" y="1" width="4" height="2" fill="currentColor" />
+    <rect x="6" y="13" width="4" height="2" fill="currentColor" />
+    <rect x="1" y="6" width="2" height="4" fill="currentColor" />
+    <rect x="13" y="6" width="2" height="4" fill="currentColor" />
+    <rect x="3" y="3" width="2" height="2" fill="currentColor" />
+    <rect x="11" y="3" width="2" height="2" fill="currentColor" />
+    <rect x="3" y="11" width="2" height="2" fill="currentColor" />
+    <rect x="11" y="11" width="2" height="2" fill="currentColor" />
+    <rect x="4" y="4" width="8" height="8" fill="currentColor" />
+    <rect x="6" y="6" width="4" height="4" fill="#0C1020" />
+  </svg>
+);
+

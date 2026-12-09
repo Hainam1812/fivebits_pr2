@@ -1,4 +1,5 @@
 import React from 'react';
+import { POSE_CONFIG } from '../config';
 import type { GameResult } from '../types';
 import { PixelButton } from './PixelButton';
 import {
@@ -12,6 +13,8 @@ import { useTheme } from './ThemeProvider';
 interface ResultOverlayProps {
   result: GameResult;
   memeLabel: string;
+  threshold?: number;
+  holdFrames?: number;
   onReplay: () => void;
   onChangeMeme: () => void;
 }
@@ -32,11 +35,14 @@ const CONFETTI_PIECES = [
 export const ResultOverlay: React.FC<ResultOverlayProps> = ({
   result,
   memeLabel,
+  threshold = POSE_CONFIG.THRESHOLD,
+  holdFrames = 5,
   onReplay,
   onChangeMeme,
 }) => {
   const { theme } = useTheme();
   const { won, elapsedSeconds, finalProbability, maxProbability } = result;
+  const thresholdPct = Math.round(threshold * 100);
 
   return (
     <div
@@ -133,7 +139,7 @@ export const ResultOverlay: React.FC<ResultOverlayProps> = ({
           ) : (
             <div className="flex flex-col gap-1.5">
               <p className="font-body font-medium text-sm sm:text-base text-[var(--text-secondary)]">
-                Chưa giữ đủ 3 nhịp đạt ngưỡng 75%
+                Chưa giữ đủ {holdFrames} nhịp đạt ngưỡng {thresholdPct}%
               </p>
               <p className="font-display font-bold text-sm sm:text-base text-[var(--text-primary)]">
                 CAO NHẤT:{' '}
@@ -161,7 +167,7 @@ export const ResultOverlay: React.FC<ResultOverlayProps> = ({
             onClick={onChangeMeme}
             className="w-full sm:w-auto"
           >
-            ĐỔI MEME KHÁC
+            ĐỔI POSE KHÁC
           </PixelButton>
         </div>
       </div>

@@ -4,15 +4,19 @@ import { PixelCameraIcon, PixelWarningIcon } from './PixelIcons';
 import { useTheme } from './ThemeProvider';
 
 interface CameraBoxProps {
-  cameraHostRef: RefObject<HTMLDivElement | null>;
+  videoRef: RefObject<HTMLVideoElement | null>;
+  skeletonCanvasRef: RefObject<HTMLCanvasElement | null>;
+  showSkeleton: boolean;
   controlMode: BirdControlMode;
   cameraReady: boolean;
   cameraError: CameraErrorCode;
   isFlapping: boolean;
 }
 
-export const CameraBox: React.FC<CameraBoxProps> = ({
-  cameraHostRef,
+export const CameraBox: React.FC<CameraBoxProps> = React.memo(({
+  videoRef,
+  skeletonCanvasRef,
+  showSkeleton,
   controlMode,
   cameraReady,
   cameraError,
@@ -35,10 +39,25 @@ export const CameraBox: React.FC<CameraBoxProps> = ({
             : 'border-[rgba(148,163,255,0.35)]',
       ].join(' ')}
     >
-      {/* DOM host cho tmImage.Webcam (không vẽ vào canvas game) */}
-      <div
-        ref={cameraHostRef}
-        className="w-full h-full flex items-center justify-center"
+      {/* Shared Video Stream (lật gương bằng CSS) */}
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        className={[
+          'w-full h-full object-cover scale-x-[-1] block transform-gpu',
+          controlMode === 'pose' ? 'block' : 'hidden',
+        ].join(' ')}
+      />
+
+      {/* Optional Skeleton Overlay Canvas */}
+      <canvas
+        ref={skeletonCanvasRef}
+        className={[
+          'absolute inset-0 w-full h-full object-cover scale-x-[-1] pointer-events-none transform-gpu',
+          controlMode === 'pose' && showSkeleton ? 'block' : 'hidden',
+        ].join(' ')}
       />
 
       {/* Góc nhãn nhỏ */}
@@ -81,4 +100,4 @@ export const CameraBox: React.FC<CameraBoxProps> = ({
       )}
     </div>
   );
-};
+});

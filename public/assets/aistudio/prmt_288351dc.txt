@@ -1,0 +1,71 @@
+Đính kèm là file `pose_recognition.html` (bộ nhận diện 5 pose bằng MediaPipe + luật + KNN), là NGUỒN CHUẨN. Hãy CHỈNH SỬA app "MEME MIMIC" hiện có: thay bộ chấm điểm Google Teachable Machine bằng bộ nhận diện này, và đổi 4 meme cũ thành 5 pose mới. Đây là nhiệm vụ sửa, không viết lại app. GIỮ NGUYÊN: chế độ Mimic Challenge 30 giây, chế độ Meme Bird, sidebar, fullscreen, hai theme Pixel/Navy, âm thanh, chế độ thử bằng Space, vật lý chim và mọi animation, `?debug=1`, localStorage của theme, và việc build ra được MỘT file HTML duy nhất như hiện tại. Không đổi tên component/hook không liên quan. Tên file bên dưới có thể hơi khác thực tế, hãy tìm theo chức năng.
+
+## 1. GỠ TEACHABLE MACHINE
+- Xóa hai thẻ script CDN `tf.min.js` và `teachablemachine-image` khỏi `index.html`, xóa `declare const tmImage`, xóa `MODEL_URL`, logic placeholder `XXXXXXX`, các nhánh `loadFromFiles` / `public/model/`, các mã lỗi `LOCAL_MODEL_MISSING`, `SCRIPT_NOT_LOADED`, `MODEL_LOAD_ERROR` (thay bằng mã lỗi mới ở mục 7), và mọi chỗ so khớp `className`.
+- Xóa file model cũ trong `public/model/` (model.json, metadata.json, weights.bin) và mọi bước inline chúng vào bản build, để file build nhẹ đi. Báo kích thước trước/sau nếu đo được.
+- Cập nhật `metadata.json`: `"requestFramePermissions": ["camera"]`. Sửa mô tả/tiêu đề trang: thay "Teachable Machine" bằng "MediaPipe".
+
+## 2. TẠO `lib/poseEngine.ts` (không phụ thuộc React hay DOM id)
+SAO CHÉP NGUYÊN VĂN công thức từ `pose_recognition.html`, KHÔNG viết lại: khối `C`, `PD`, `FACE_KEYS`, `HAND_KEYS`, `faceScores`, `handScores`, `extract`, `headScore`, `handVec`, `handSlotVec`, `knnScores`, `combine`, `decidePose`, `thrOf`, `makeSmoother`, các hàm tiện ích, `FACE_DIM`, `HAND_DIM`, `LEGACY_MAP`, `mergeInto`, `applyConfig`. Giữ comment chỉnh hệ số. Bỏ phần thu dữ liệu, PDF, leave-one-out. Mọi chỗ đọc `$("id")` (mode, thr, kk, usePose) đổi thành tham số; không dùng `alert`.
+
+MediaPipe: dùng gói npm `@mediapipe/tasks-vision` đúng phiên bản `0.10.14`; nếu không cài được thì `import()` động từ `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm` kèm `/* @vite-ignore */`. Giữ nguyên `WASM_URL` và 3 URL file `.task` như file gốc, fallback GPU rồi CPU. Bản build một file phải vẫn chạy được.
+
+API của engine:
+- `init({ onStatus })`: nạp Face + Hand (Pose tùy chọn, lỗi chỉ cảnh báo, Pose 1 chạy bằng Hand). Chỉ nạp MỘT lần, dùng chung giữa hai game.
+- `startCamera()` / `stopCamera()`: một MediaStream dùng chung (640x480, facingMode user). Ô camera trong game chỉ gán `srcObject` vào `<video>` của nó và lật gương bằng CSS, nên vào/ra fullscreen, đổi theme, chuyển game không phải mở lại camera. Rời hẳn các game thì tắt camera.
+- `start({ intervalMs })` / `stop()`: vòng nhận diện chỉ xử lý mỗi `intervalMs` (Mimic 80ms, Bird 60ms), bỏ qua nếu lượt trước chưa xong, chỉ chạy khi `video.currentTime` đổi, dùng `performance.now()` làm timestamp.
+- `setTarget(poseId | null)` và `reset()` (xóa `history` và các smoother).
+- `setOptions({ mode: "hybrid" | "rule" | "knn", threshold, knnK, usePose, holdFrames })`; `holdFrames` ghi đè `C.HOLD` theo pose (Bird dùng giá trị nhỏ hơn).
+- `loadDataset(json, { replace, loadConfig })` trả về `{ face, hand, skipped }`.
+- `subscribe(cb)` trả hàm hủy; `cb` nhận `{ hasFace, handCount, stable, bestId, target: { id, score, face, hand, faceOk, handOk, passedRaw, passed }, scores, inferMs, fps }`.
+  - `target.score = sqrt(face * hand)` của pose mục tiêu.
+  - `target.passedRaw` = pose thắng của frame này chính là pose mục tiêu.
+  - `target.passed` = `stable === target.id` (sau số frame liên tiếp theo `C.HOLD`).
+  - `faceOk`, `handOk` = điểm mặt/tay của pose mục tiêu có vượt `thrOf(...)` hay không.
+- Cờ `POSE_ONLY_WHEN_NEEDED = true`: chỉ chạy PoseLandmarker khi pose mục tiêu là Pose 1; cờ `lowPower` giảm tải trên điện thoại yếu.
+- Dataset: lúc khởi động thử `fetch("./pose-dataset.json")`; có thì `loadDataset`, không có thì chạy chế độ luật và hiện một dòng nhỏ kiểu game ("Chưa có dataset, đang dùng luật"), không coi là lỗi. Cho người dùng đặt file này trong `public/`.
+
+## 3. THAY HOOK TẢI MODEL
+Hook `useTeachableModel` đổi thành `usePoseEngine`, giữ CÙNG HÌNH DẠNG giá trị trả về (`model`, `modelLabels`, `isLoading`, `loadingProgress`, `errorCode`, `errorMessage`, `ensureModelLoaded`, `retryLoad`; bỏ `isPlaceholderUrl`) để các màn hình loading/lỗi dùng lại với ít chỉnh sửa. `loadingProgress` tính theo từng giai đoạn của `onStatus` ("Đang tải FaceLandmarker...", "Đang tải HandLandmarker...", "Đang tải PoseLandmarker..."), kèm ghi chú "Lần đầu tải hơi lâu".
+
+## 4. DỮ LIỆU: 5 POSE THAY 4 MEME
+Trong `config.ts` sửa mảng `MEMES`: giữ các trường cũ (`id`, `label`, `image`, `accent`, `difficulty`), BỎ `className`, thêm `poseId` (1–5) và `hint`. Thay 4 phần tử cũ (call, dislike, fist, mute) bằng:
+
+| poseId | id | label | hint | difficulty |
+|---|---|---|---|---|
+| 1 | pose1 | NGẠC NHIÊN + 2 TAY SAU ĐẦU | Mở to mắt, há miệng, đặt cả hai tay sau đầu | Hard |
+| 2 | pose2 | IM LẶNG + NGÓN TAY LÊN MIỆNG | Đặt một ngón trỏ lên môi, khép miệng | Normal |
+| 3 | pose3 | CƯỜI THẤY RĂNG + TAY ALO | Cười lộ răng, giơ tay kiểu cầm điện thoại | Normal |
+| 4 | pose4 | CHẮP TAY + NHẮM 2 MẮT | Chắp hai tay trước ngực, nhắm chặt mắt | Normal |
+| 5 | pose5 | NHÍU MÀY + NẮM ĐẤM | Nhíu mày, siết nắm đấm giơ lên | Normal |
+
+- Ảnh meme: vẽ 5 sprite pixel mới bằng đúng cách vẽ lưới ký tự pixel hiện có (mặt + tay mô tả đúng pose, không dùng ảnh ngoài), giữ nguyên bảng màu hai theme. Ghi chú trong comment cách thay bằng ảnh meme thật (đường dẫn hoặc dataURL).
+- `accent` xoay vòng bảng màu hiện có.
+- Thêm vào `config.ts` khối `POSE_CONFIG`: `THRESHOLD = 0.70` (NGUỒN DUY NHẤT, đồng bộ `C.THRESHOLD` của engine), `MODE = "hybrid"`, `KNN_K = 5`, `USE_POSE_LANDMARKER = true`, `PREDICT_INTERVAL_MS_MIMIC = 80`, `PREDICT_INTERVAL_MS_BIRD = 60`, `DATASET_URL = "./pose-dataset.json"`.
+- Thay MỌI chỗ ghi cứng `0.75` hoặc "75%" (kể cả trong vòng dự đoán của Bird, chữ "ĐẠT KHI ≥ x%", vạch ngưỡng trên thanh) bằng giá trị đọc từ `POSE_CONFIG.THRESHOLD`. Xóa `STABLE_FRAMES` cũ của Mimic (dùng `C.HOLD` của engine).
+- Điểm cao đổi key localStorage sang `meme_mimic_highscores_v2` và `meme_mimic_bird_highscores_v2` (key cũ gắn với id meme cũ); key theme giữ nguyên.
+
+## 5. SỬA MIMIC CHALLENGE (30 giây)
+- Thanh độ giống = `target.score`. Thắng khi `target.passed`; "ĐẠT sau X s – Y%" lấy Y từ `target.score` lúc đạt. Thua giữ nguyên: hiện độ giống cao nhất từng đạt.
+- Gọi `setTarget(poseId)` và `reset()` khi bắt đầu lượt (sau "3-2-1-GO!").
+- Dưới thanh chính thêm hai thanh phụ "MẶT" và "TAY" (từ `target.face`, `target.hand`, có vạch ngưỡng riêng) và một dòng gợi ý động: chưa thấy mặt, chưa thấy tay, mặt đúng nhưng tay chưa, tay đúng nhưng mặt chưa, kèm `hint` của meme. Dùng Tailwind và biến theme hiện có; câu tiếng Việt không dùng font Press Start 2P.
+- Màn hình chọn meme hiển thị 5 thẻ pose (ảnh, nhãn, pill độ khó, `hint` khi chọn).
+
+## 6. SỬA MEME BIRD
+- Điều kiện bay: `isFlapping = target.passedRaw`, cộng giữ thêm `HOLD_MS`. Engine đã làm mượt bằng `C.SMOOTH_ALPHA`, nên BỎ EMA thứ hai (`SMOOTHING`); `STABLE_FRAMES_BIRD` chuyển thành `holdFrames = 2` ghi đè trong engine. Cập nhật comment của `BIRD_CONFIG` cho khớp.
+- Mỗi lần vượt cột: chọn pose KHÁC pose hiện tại, gọi `setTarget` + `reset()`, giữ ân hạn `GRACE_PERIOD_MS`. Thẻ "MEME HIỆN TẠI" hiển thị ảnh, nhãn, thanh độ giống, hai thanh phụ MẶT/TAY.
+- Độ trễ do nhận diện (khoảng 150 đến 250ms): kiểm tra lại GRAVITY, `HOLD_MS`, `PILLAR_SPACING` ở các cột đầu để vượt cột bằng pose đúng luôn khả thi; ghi comment cách chỉnh.
+- Nhận diện của Bird tách hẳn khỏi vòng vẽ canvas; tạm dừng engine khi pause hoặc tab ẩn, tiếp tục thì `reset()`. Giữ chế độ thử Space và không lưu điểm cao ở chế độ thử.
+
+## 7. LỖI VÀ TRẠNG THÁI (kiểu game, không crash)
+Mã lỗi mới: không tải được MediaPipe (mất mạng hoặc CDN bị chặn), từ chối camera, không có camera (`NO_CAMERA`, `CAMERA_ERROR` giữ nguyên cách chuyển sang chế độ thử Space), GPU lỗi (tự chuyển CPU, chỉ ghi vào debug), PoseLandmarker lỗi (cảnh báo nhẹ). Giữ dòng quyền riêng tư: mọi xử lý chạy trên trình duyệt, không lưu hay gửi ảnh/video (model chỉ được tải từ CDN).
+
+## 8. CÀI ĐẶT VÀ DEBUG
+- Nút bánh răng (cuối sidebar) mở drawer "Nhận diện": chế độ (Kết hợp/Chỉ luật/Chỉ KNN), ngưỡng %, k của KNN, bật/tắt PoseLandmarker, chế độ tiết kiệm pin, bật/tắt khung xương trên ô camera (tắt mặc định), nút nạp dataset JSON (ô "Thay thế dataset", hiển thị số mẫu mặt/tay đã nạp trong UI, không dùng `alert`). Lưu cài đặt bằng localStorage (try/catch); đổi ngưỡng áp dụng ngay.
+- `?debug=1`: bảng điểm cuối | luật | KNN cho từng khóa mặt/tay, KNN mặt/tay đoán gì, `stable`, `inferMs`, FPS, GPU hay CPU, có/không PoseLandmarker; ở Bird thêm `vy`, tốc độ cuộn như cũ.
+
+## 9. DỌN DẸP VÀ HIỆU NĂNG
+Rời game hoặc unmount: `stop()`, `stopCamera()`, hủy rAF, clear timer, gỡ listener, unsubscribe. Chuyển giữa hai game giữ model, chỉ đổi target. Kết quả nhận diện đưa vào game qua ref, không `setState` mỗi lượt nhận diện (chỉ cập nhật HUD tối đa khoảng 15 lần/giây); không tạo object mới mỗi frame trong vòng vẽ canvas của Bird.
+
+## 10. ĐẦU RA
+App chạy ngay trong AI Studio và vẫn build được thành một file. Cuối cùng liệt kê ngắn gọn: các file đã đổi/thêm/xóa, cách đổi `THRESHOLD`, `MEMES`, `C.HOLD`, `PREDICT_INTERVAL_MS_*`, `HOLD_MS`, cách đặt `pose-dataset.json` vào `public/`. Xác nhận: Mimic Challenge, Meme Bird, hai theme, fullscreen, chế độ thử Space vẫn hoạt động; model chỉ tải một lần; công thức nhận diện giống hệt `pose_recognition.html`.

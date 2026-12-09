@@ -5,13 +5,15 @@ import { MemeSelect } from './components/MemeSelect';
 import { PixelBackground } from './components/PixelBackground';
 import { PixelButton } from './components/PixelButton';
 import { PixelBackIcon, PixelTrophyIcon } from './components/PixelIcons';
+import { PoseSettingsDrawer } from './components/PoseSettingsDrawer';
 import { Sidebar } from './components/Sidebar';
 import { SoundToggle } from './components/SoundToggle';
 import { ThemeProvider } from './components/ThemeProvider';
 import { ThemeToggle } from './components/ThemeToggle';
 import { TitleScreen } from './components/TitleScreen';
 import { MEMES } from './config';
-import { useTeachableModel } from './hooks/useTeachableModel';
+import { usePoseEngine } from './hooks/usePoseEngine';
+import { poseEngine } from './lib/poseEngine';
 import { sfx } from './lib/sfx';
 import { loadHighScores, saveHighScores } from './lib/storage';
 import type { GameMode, HighScoreData, MemeItem, ScreenState } from './types';
@@ -20,6 +22,7 @@ function MemeMimicApp() {
   const [mode, setMode] = useState<GameMode>('mimic');
   const [pendingMode, setPendingMode] = useState<GameMode | null>(null);
   const [isBirdActive, setIsBirdActive] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [screen, setScreen] = useState<ScreenState>('TITLE');
   const [selectedMeme, setSelectedMeme] = useState<MemeItem | null>(null);
@@ -27,7 +30,7 @@ function MemeMimicApp() {
   const [muted, setMuted] = useState(false);
   const [highScores, setHighScores] = useState<HighScoreData>(() => loadHighScores());
 
-  const modelState = useTeachableModel();
+  const modelState = usePoseEngine();
 
   const debugMode = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -37,6 +40,14 @@ function MemeMimicApp() {
   const isRoundActive =
     (mode === 'mimic' && screen === 'PLAYING') ||
     (mode === 'bird' && isBirdActive);
+
+  // Tắt camera ngay khi rời hẳn cả 2 game / unmount
+  useEffect(() => {
+    return () => {
+      poseEngine.stop();
+      poseEngine.stopCamera();
+    };
+  }, []);
 
   const performModeSwitch = useCallback((nextMode: GameMode) => {
     setPendingMode(null);
@@ -66,7 +77,9 @@ function MemeMimicApp() {
       const target = e.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'TEXTAREA')
       ) {
         return;
       }
@@ -142,14 +155,14 @@ function MemeMimicApp() {
     <div className="relative min-h-screen flex flex-col overflow-x-hidden">
       <PixelBackground />
 
-      {/* Top Header (consistent height across themes, ThemeToggle pinned right) */}
+      {/* Top Header */}
       <header className="relative z-20 w-full border-b border-[var(--border-subtle)] bg-[var(--bg-header)]">
         <div className="max-w-7xl mx-auto px-4 py-3.5 min-h-[68px] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 shrink-0">
             {mode === 'mimic' && screen !== 'TITLE' ? (
               <PixelButton variant="outline" size="sm" onClick={handleBack}>
                 <PixelBackIcon size={16} />
-                <span>{screen === 'PLAYING' ? 'ĐỔI MEME' : 'TRANG CHỦ'}</span>
+                <span>{screen === 'PLAYING' ? 'ĐỔI POSE' : 'TRANG CHỦ'}</span>
               </PixelButton>
             ) : (
               <span className="font-display font-extrabold text-base sm:text-lg text-[var(--accent-primary)] whitespace-nowrap">
@@ -188,14 +201,22 @@ function MemeMimicApp() {
 
       {/* Main Shell: Sidebar (Desktop Left / Mobile Bottom) + Mode Content */}
       <div className="relative z-10 flex-1 flex flex-col md:flex-row max-w-7xl w-full mx-auto">
-        <Sidebar activeMode={mode} onSelectMode={handleRequestModeChange} />
+        <Sidebar
+          activeMode={mode}
+          onSelectMode={handleRequestModeChange}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
 
         <main className="flex-1 min-w-0 pb-20 md:pb-4">
           <div key={mode} className="animate-mode-enter">
             {mode === 'mimic' ? (
               <>
                 {screen === 'TITLE' && (
-                  <TitleScreen highScores={highScores} onStart={handleStart} />
+                  <TitleScreen
+                    highScores={highScores}
+                    threshold={modelState.settings.threshold}
+                    onStart={handleStart}
+                  />
                 )}
 
                 {screen === 'SELECT' && (
@@ -224,7 +245,7 @@ function MemeMimicApp() {
               <BirdGame
                 modelState={modelState}
                 debugMode={debugMode}
-                shortcutsDisabled={Boolean(pendingMode)}
+                shortcutsDisabled={Boolean(pendingMode) || settingsOpen}
                 onActivePlayChange={setIsBirdActive}
                 onExitToMimic={() => handleRequestModeChange('mimic')}
               />
@@ -232,6 +253,13 @@ function MemeMimicApp() {
           </div>
         </main>
       </div>
+
+      {/* Recognition Settings Drawer */}
+      <PoseSettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        modelState={modelState}
+      />
 
       {/* Game-Styled Confirmation Modal when switching modes mid-round */}
       {pendingMode && (

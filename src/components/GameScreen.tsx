@@ -2,25 +2,25 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   GAME_SECONDS,
   MEMES,
-  PREDICT_INTERVAL_MS,
-  STABLE_FRAMES,
-  THRESHOLD,
+  POSE_CONFIG,
   resolveMemeAccent,
   resolveMemeDifficulty,
 } from '../config';
 import { useCountdown } from '../hooks/useCountdown';
-import type { TeachableModelState } from '../hooks/useTeachableModel';
+import type { PoseEngineHookState } from '../hooks/usePoseEngine';
+import { PD, poseEngine, thrOf } from '../lib/poseEngine';
 import { sfx } from '../lib/sfx';
 import type {
   CameraErrorCode,
   GameResult,
   MemeDifficulty,
   MemeItem,
-  PredictionResult,
+  PoseEngineSnapshot,
 } from '../types';
 import { PixelBar } from './PixelBar';
 import { PixelButton } from './PixelButton';
 import { PixelCameraIcon, PixelWarningIcon } from './PixelIcons';
+import { PoseDebugPanel } from './PoseDebugPanel';
 import { ResultOverlay } from './ResultOverlay';
 import { useTheme } from './ThemeProvider';
 
@@ -30,14 +30,28 @@ const DIFFICULTY_PILL_CLASSES: Record<MemeDifficulty, string> = {
   Hard: 'bg-[#FF4D4D]/15 text-[#FF4D4D] border-[#FF4D4D]/50',
 };
 
-declare const tmImage: any;
+const HUD_THROTTLE_MS = 66; // <= ~15fps
 
 interface GameScreenProps {
   meme: MemeItem;
-  modelState: TeachableModelState;
+  modelState: PoseEngineHookState;
   debugMode: boolean;
   onWin: (memeId: string, elapsedSeconds: number) => void;
   onChangeMeme: () => void;
+}
+
+interface HudValues {
+  score: number;
+  face: number;
+  hand: number;
+  faceThr: number;
+  handThr: number;
+  faceOk: boolean;
+  handOk: boolean;
+  hasFace: boolean;
+  handCount: number;
+  streak: number;
+  holdNeeded: number;
 }
 
 export const GameScreen: React.FC<GameScreenProps> = ({
@@ -53,47 +67,66 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [cameraError, setCameraError] = useState<CameraErrorCode>(null);
   const [cameraErrorMsg, setCameraErrorMsg] = useState<string | null>(null);
 
-  const [currentProb, setCurrentProb] = useState(0);
-  const [stableCount, setStableCount] = useState(0);
-  const [allPredictions, setAllPredictions] = useState<PredictionResult[]>([]);
+  const initialFaceThr = thrOf(PD[meme.poseId].face);
+  const initialHandThr = thrOf(PD[meme.poseId].hand);
+  const initialHold = poseEngine.getHoldFrames(meme.poseId);
+
+  const [hud, setHud] = useState<HudValues>({
+    score: 0,
+    face: 0,
+    hand: 0,
+    faceThr: initialFaceThr,
+    handThr: initialHandThr,
+    faceOk: false,
+    handOk: false,
+    hasFace: false,
+    handCount: 0,
+    streak: 0,
+    holdNeeded: initialHold,
+  });
+
+  const [debugSnap, setDebugSnap] = useState<PoseEngineSnapshot | null>(null);
   const [result, setResult] = useState<GameResult | null>(null);
   const [cameraTilt, setCameraTilt] = useState({ rx: 0, ry: 0 });
 
-  const canvasHostRef = useRef<HTMLDivElement | null>(null);
-  const webcamRef = useRef<any | null>(null);
-  const rafIdRef = useRef<number | null>(null);
-  const lastPredictAtRef = useRef<number>(0);
-  const predictingRef = useRef<boolean>(false);
-  const stableCountRef = useRef<number>(0);
-  const maxProbRef = useRef<number>(0);
-  const currentProbRef = useRef<number>(0);
-  const roundEndedRef = useRef<boolean>(false);
-  const activeModelRef = useRef<any | null>(null);
-  const isPlayingTimerRef = useRef<boolean>(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const skeletonCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const latestSnapRef = useRef<PoseEngineSnapshot | null>(null);
+  const lastHudSyncRef = useRef(0);
+  const lastStreakRef = useRef(0);
+  const maxProbRef = useRef(0);
+  const currentProbRef = useRef(0);
+  const roundEndedRef = useRef(false);
+  const isPlayingTimerRef = useRef(false);
+  const debugModeRef = useRef(debugMode);
+  debugModeRef.current = debugMode;
 
-  const stopHardwareAndLoop = useCallback(() => {
-    if (rafIdRef.current !== null) {
-      cancelAnimationFrame(rafIdRef.current);
-      rafIdRef.current = null;
+  const stopTimerRef = useRef<() => number>(() => 0);
+  const onWinRef = useRef(onWin);
+  onWinRef.current = onWin;
+
+  const attachStreamToVideo = useCallback((stream: MediaStream) => {
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+    if (videoEl.srcObject !== stream) {
+      videoEl.srcObject = stream;
     }
-    if (webcamRef.current) {
-      try {
-        webcamRef.current.stop();
-      } catch {
-        // Ignore stop errors if webcam never started
-      }
-      webcamRef.current = null;
-    }
-    if (canvasHostRef.current) {
-      canvasHostRef.current.innerHTML = '';
-    }
+    void videoEl.play().catch(() => {
+      // Autoplay handled by muted+playsInline
+    });
+  }, []);
+
+  const stopDetection = useCallback(() => {
+    poseEngine.stop();
+    poseEngine.setTarget(null);
+    poseEngine.setSkeletonCanvas(null);
   }, []);
 
   const handleTimeUp = useCallback(() => {
     if (roundEndedRef.current) return;
     roundEndedRef.current = true;
     isPlayingTimerRef.current = false;
-    stopHardwareAndLoop();
+    stopDetection();
     sfx.playLose();
 
     setResult({
@@ -102,226 +135,231 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       finalProbability: currentProbRef.current,
       maxProbability: maxProbRef.current,
     });
-  }, [stopHardwareAndLoop]);
+  }, [stopDetection]);
 
   const { prepStep, remainingSeconds, isPlayingTimer, startSequence, stopTimer } =
     useCountdown({
       onTimeUp: handleTimeUp,
     });
 
+  stopTimerRef.current = stopTimer;
+
   useEffect(() => {
     isPlayingTimerRef.current = isPlayingTimer;
   }, [isPlayingTimer]);
 
-  const startRound = useCallback(async () => {
+  // Kết nối skeleton overlay canvas theo cài đặt (tắt mặc định)
+  useEffect(() => {
+    if (!cameraReady || !isPlayingTimer || result) {
+      poseEngine.setSkeletonCanvas(null);
+      return;
+    }
+    poseEngine.setSkeletonCanvas(
+      modelState.settings.showSkeleton ? skeletonCanvasRef.current : null
+    );
+    return () => {
+      poseEngine.setSkeletonCanvas(null);
+    };
+  }, [cameraReady, isPlayingTimer, result, modelState.settings.showSkeleton]);
+
+  // 1. Khởi tạo MediaPipe (1 lần) và giữ shared camera stream
+  useEffect(() => {
     let cancelled = false;
-    roundEndedRef.current = false;
-    stableCountRef.current = 0;
-    maxProbRef.current = 0;
-    currentProbRef.current = 0;
-    lastPredictAtRef.current = 0;
-    predictingRef.current = false;
+    poseEngine.retainCamera();
 
-    setResult(null);
-    setStableCount(0);
-    setCurrentProb(0);
-    setAllPredictions([]);
-    setCameraReady(false);
-    setCameraError(null);
-    setCameraErrorMsg(null);
+    const setupHardware = async () => {
+      setCameraError(null);
+      setCameraErrorMsg(null);
 
-    stopHardwareAndLoop();
+      const loaded = await modelState.ensureModelLoaded();
+      if (cancelled) return;
 
-    // 1. Load Teachable Machine model once and reuse
-    const loadedModel = await modelState.ensureModelLoaded();
-    if (cancelled) return;
-    activeModelRef.current = loadedModel;
-
-    // 2. Check tmImage script & webcam availability
-    if (typeof tmImage === 'undefined') {
-      setCameraError('CAMERA_ERROR');
-      setCameraErrorMsg(
-        'Thư viện camera Teachable Machine chưa được nạp. Vui lòng kiểm tra kết nối mạng.'
-      );
-      return;
-    }
-
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraError('NO_CAMERA');
-      setCameraErrorMsg(
-        'Trình duyệt hoặc thiết bị này không hỗ trợ truy cập camera (cần HTTPS).'
-      );
-      return;
-    }
-
-    // 3. Setup tmImage.Webcam(400, 400, true) mirrored
-    try {
-      const webcam = new tmImage.Webcam(400, 400, true);
-      await webcam.setup();
-      await webcam.play();
-
-      if (cancelled) {
-        try {
-          webcam.stop();
-        } catch {
-          // ignore
-        }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setCameraError('NO_CAMERA');
+        setCameraErrorMsg(
+          'Trình duyệt hoặc thiết bị này không hỗ trợ truy cập camera (cần HTTPS).'
+        );
         return;
       }
 
-      webcamRef.current = webcam;
-      if (canvasHostRef.current) {
-        canvasHostRef.current.innerHTML = '';
-        const canvas = webcam.canvas as HTMLCanvasElement;
-        canvas.className = 'w-full h-full object-cover pixelated block';
-        canvasHostRef.current.appendChild(canvas);
-      }
+      try {
+        const stream = await poseEngine.startCamera();
+        if (cancelled) return;
+        attachStreamToVideo(stream);
+        setCameraReady(true);
 
-      setCameraReady(true);
-
-      // Start prep countdown ("3 - 2 - 1 - GO!") only if model is loaded
-      if (loadedModel) {
-        startSequence();
-      }
-
-      // 4. requestAnimationFrame loop: webcam.update() every frame, model.predict() every PREDICT_INTERVAL_MS
-      const loop = (timestamp: number) => {
-        if (cancelled || roundEndedRef.current) return;
-
-        if (webcamRef.current) {
-          webcamRef.current.update();
+        if (loaded) {
+          startSequence();
         }
+      } catch (err: unknown) {
+        if (cancelled) return;
+        const errorObj = err as { name?: string };
+        const name = errorObj?.name ?? '';
 
-        const model = activeModelRef.current;
-        if (
-          model &&
-          isPlayingTimerRef.current &&
-          !predictingRef.current &&
-          webcamRef.current?.canvas &&
-          timestamp - lastPredictAtRef.current >= PREDICT_INTERVAL_MS
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          setCameraError('PERMISSION_DENIED');
+          setCameraErrorMsg(
+            'Bạn đã từ chối quyền dùng camera. Hãy cấp quyền camera cho trang web trên thanh địa chỉ rồi bấm THỬ BẬT LẠI.'
+          );
+        } else if (
+          name === 'NotFoundError' ||
+          name === 'DevicesNotFoundError' ||
+          name === 'OverconstrainedError'
         ) {
-          lastPredictAtRef.current = timestamp;
-          predictingRef.current = true;
-
-          model
-            .predict(webcamRef.current.canvas)
-            .then((predictions: PredictionResult[]) => {
-              if (cancelled || roundEndedRef.current || !isPlayingTimerRef.current) {
-                return;
-              }
-
-              setAllPredictions(predictions);
-
-              const matched = predictions.find(
-                (p) => p.className === meme.className
-              );
-              const prob = matched ? matched.probability : 0;
-
-              currentProbRef.current = prob;
-              setCurrentProb(prob);
-
-              if (prob > maxProbRef.current) {
-                maxProbRef.current = prob;
-              }
-
-              if (prob >= THRESHOLD) {
-                const nextStable = stableCountRef.current + 1;
-                stableCountRef.current = nextStable;
-                setStableCount(nextStable);
-
-                if (nextStable < STABLE_FRAMES) {
-                  sfx.playChargeStep(nextStable);
-                }
-
-                if (nextStable >= STABLE_FRAMES) {
-                  roundEndedRef.current = true;
-                  isPlayingTimerRef.current = false;
-                  const elapsed = stopTimer();
-                  stopHardwareAndLoop();
-                  sfx.playWin();
-                  onWin(meme.id, elapsed);
-
-                  setResult({
-                    won: true,
-                    elapsedSeconds: elapsed,
-                    finalProbability: prob,
-                    maxProbability: maxProbRef.current,
-                  });
-                }
-              } else if (stableCountRef.current !== 0) {
-                stableCountRef.current = 0;
-                setStableCount(0);
-              }
-            })
-            .catch(() => {
-              // Ignore single-frame prediction hiccups
-            })
-            .finally(() => {
-              predictingRef.current = false;
-            });
+          setCameraError('NO_CAMERA');
+          setCameraErrorMsg(
+            'Không tìm thấy thiết bị camera nào đang kết nối. Hãy gắn webcam hoặc kiểm tra lại cài đặt thiết bị.'
+          );
+        } else {
+          setCameraError('CAMERA_ERROR');
+          setCameraErrorMsg(
+            'Không thể khởi động camera (có thể đang được ứng dụng khác sử dụng). Hãy đóng ứng dụng kia và thử lại.'
+          );
         }
-
-        if (!roundEndedRef.current) {
-          rafIdRef.current = requestAnimationFrame(loop);
-        }
-      };
-
-      rafIdRef.current = requestAnimationFrame(loop);
-    } catch (err: unknown) {
-      const errorObj = err as { name?: string };
-      const name = errorObj?.name ?? '';
-
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        setCameraError('PERMISSION_DENIED');
-        setCameraErrorMsg(
-          'Bạn đã từ chối quyền dùng camera. Hãy cấp quyền camera cho trang web trên thanh địa chỉ rồi bấm THỬ LẠI.'
-        );
-      } else if (
-        name === 'NotFoundError' ||
-        name === 'DevicesNotFoundError' ||
-        name === 'OverconstrainedError'
-      ) {
-        setCameraError('NO_CAMERA');
-        setCameraErrorMsg(
-          'Không tìm thấy thiết bị camera nào đang kết nối. Hãy gắn webcam hoặc kiểm tra lại cài đặt thiết bị.'
-        );
-      } else {
-        setCameraError('CAMERA_ERROR');
-        setCameraErrorMsg(
-          'Không thể khởi động camera (có thể đang được ứng dụng khác sử dụng). Hãy đóng ứng dụng kia và thử lại.'
-        );
       }
-    }
+    };
+
+    void setupHardware();
 
     return () => {
       cancelled = true;
+      stopTimer();
+      stopDetection();
+      poseEngine.releaseCamera();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meme.id, meme.className, roundKey]);
+  }, [meme.id, meme.poseId, roundKey]);
 
+  // Đảm bảo stream gắn lại nếu video mount trễ
   useEffect(() => {
-    let cleanupFn: (() => void) | undefined;
-    let mounted = true;
+    if (!cameraReady) return;
+    const stream = poseEngine.getCameraStream();
+    if (stream) {
+      attachStreamToVideo(stream);
+    }
+  }, [cameraReady, attachStreamToVideo, modelState.isLoading]);
 
-    void startRound().then((fn) => {
-      if (!mounted && fn) {
-        fn();
-      } else {
-        cleanupFn = fn;
+  // 2. Sau khi hết 3-2-1-GO! -> gọi setTarget(poseId) + reset() + start({ intervalMs: 80 })
+  useEffect(() => {
+    if (!isPlayingTimer || !cameraReady || roundEndedRef.current) {
+      return;
+    }
+
+    roundEndedRef.current = false;
+    maxProbRef.current = 0;
+    currentProbRef.current = 0;
+    lastStreakRef.current = 0;
+    lastHudSyncRef.current = 0;
+    latestSnapRef.current = null;
+
+    poseEngine.setOptions({ holdFrames: null });
+    poseEngine.setTarget(meme.poseId);
+    poseEngine.reset();
+
+    const unsubscribe = poseEngine.subscribe((snap) => {
+      latestSnapRef.current = snap;
+      if (roundEndedRef.current || !isPlayingTimerRef.current) return;
+
+      const score = snap.target.score;
+      currentProbRef.current = score;
+      if (score > maxProbRef.current) {
+        maxProbRef.current = score;
+      }
+
+      if (snap.streak > lastStreakRef.current && snap.streak < snap.holdNeeded) {
+        sfx.playChargeStep(snap.streak);
+      }
+      lastStreakRef.current = snap.streak;
+
+      // Kiểm tra thắng ngay lập tức khi đạt đủ chuỗi ổn định
+      if (snap.target.passed) {
+        roundEndedRef.current = true;
+        isPlayingTimerRef.current = false;
+        const elapsed = stopTimerRef.current();
+        stopDetection();
+        sfx.playWin();
+        onWinRef.current(meme.id, elapsed);
+
+        setHud({
+          score,
+          face: snap.target.face,
+          hand: snap.target.hand,
+          faceThr: snap.target.faceThr,
+          handThr: snap.target.handThr,
+          faceOk: snap.target.faceOk,
+          handOk: snap.target.handOk,
+          hasFace: snap.hasFace,
+          handCount: snap.handCount,
+          streak: snap.streak,
+          holdNeeded: snap.holdNeeded,
+        });
+        if (debugModeRef.current) {
+          setDebugSnap(snap);
+        }
+
+        setResult({
+          won: true,
+          elapsedSeconds: elapsed,
+          finalProbability: score,
+          maxProbability: maxProbRef.current,
+        });
+        return;
+      }
+
+      // Throttle HUD setState <= ~15fps
+      const now = performance.now();
+      if (now - lastHudSyncRef.current >= HUD_THROTTLE_MS) {
+        lastHudSyncRef.current = now;
+        setHud({
+          score,
+          face: snap.target.face,
+          hand: snap.target.hand,
+          faceThr: snap.target.faceThr,
+          handThr: snap.target.handThr,
+          faceOk: snap.target.faceOk,
+          handOk: snap.target.handOk,
+          hasFace: snap.hasFace,
+          handCount: snap.handCount,
+          streak: snap.streak,
+          holdNeeded: snap.holdNeeded,
+        });
+        if (debugModeRef.current) {
+          setDebugSnap(snap);
+        }
       }
     });
 
+    poseEngine.start({ intervalMs: POSE_CONFIG.PREDICT_INTERVAL_MS_MIMIC });
+
     return () => {
-      mounted = false;
-      cleanupFn?.();
-      stopTimer();
-      stopHardwareAndLoop();
+      unsubscribe();
+      poseEngine.stop();
+      poseEngine.setTarget(null);
     };
-  }, [startRound, stopHardwareAndLoop, stopTimer]);
+  }, [isPlayingTimer, cameraReady, meme.id, meme.poseId, stopDetection]);
 
   const handleReplay = () => {
+    roundEndedRef.current = false;
+    maxProbRef.current = 0;
+    currentProbRef.current = 0;
+    lastStreakRef.current = 0;
+    setResult(null);
+    setDebugSnap(null);
+    setHud({
+      score: 0,
+      face: 0,
+      hand: 0,
+      faceThr: thrOf(PD[meme.poseId].face),
+      handThr: thrOf(PD[meme.poseId].hand),
+      faceOk: false,
+      handOk: false,
+      hasFace: false,
+      handCount: 0,
+      streak: 0,
+      holdNeeded: poseEngine.getHoldFrames(meme.poseId),
+    });
     stopTimer();
-    stopHardwareAndLoop();
+    stopDetection();
     setRoundKey((k) => k + 1);
   };
 
@@ -352,16 +390,43 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const accentStyle = resolveMemeAccent(meme, memeIndex, theme);
   const difficulty = resolveMemeDifficulty(meme);
 
+  // Dòng gợi ý động theo trạng thái mặt/tay hiện tại
+  const getDynamicHint = (): { text: string; tone: 'neutral' | 'warn' | 'good' } => {
+    if (!isPlayingTimer) {
+      return { text: meme.hint, tone: 'neutral' };
+    }
+    if (!hud.hasFace) {
+      return { text: 'Chưa thấy khuôn mặt — đưa mặt vào giữa camera', tone: 'warn' };
+    }
+    if (hud.handCount === 0 && !hud.handOk) {
+      return { text: 'Chưa thấy tay — giơ tay vào khung camera', tone: 'warn' };
+    }
+    if (hud.faceOk && !hud.handOk) {
+      return { text: 'Biểu cảm mặt đã đạt! Hãy chỉnh lại động tác tay', tone: 'neutral' };
+    }
+    if (!hud.faceOk && hud.handOk) {
+      return { text: 'Động tác tay đã đạt! Hãy chỉnh biểu cảm khuôn mặt', tone: 'neutral' };
+    }
+    if (hud.faceOk && hud.handOk) {
+      return { text: 'Mặt và tay đều đạt! Giữ nguyên tư thế!', tone: 'good' };
+    }
+    return { text: `Mục tiêu: ${meme.hint}`, tone: 'neutral' };
+  };
+
+  const dynamicHint = getDynamicHint();
+  const activeThreshold = modelState.settings.threshold;
+  const holdCountTotal = Math.max(1, hud.holdNeeded);
+
   return (
     <section className="relative z-10 max-w-6xl mx-auto px-4 py-4 sm:py-6">
       {/* Model Loading Screen */}
       {modelState.isLoading && (
         <div className="theme-panel p-6 sm:p-10 max-w-xl mx-auto my-8 text-center flex flex-col items-center gap-5">
           <p className="font-display font-bold text-lg sm:text-xl text-[var(--accent-primary)]">
-            ĐANG TẢI MODEL...
+            {modelState.loadingStatus}
           </p>
-          <p className="font-body font-medium text-base text-[var(--text-secondary)]">
-            Đang nạp mạng nơ-ron Teachable Machine vào trình duyệt
+          <p className="font-body font-medium text-sm sm:text-base text-[var(--text-secondary)]">
+            Đang nạp mô hình MediaPipe vào trình duyệt (Lần đầu tải hơi lâu, chỉ tải một lần).
           </p>
           <PixelBar
             value={modelState.loadingProgress / 100}
@@ -372,18 +437,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </div>
       )}
 
-      {/* Friendly Model Error Notice (non-blocking so full Game UI remains visible) */}
+      {/* Friendly MediaPipe Error Notice */}
       {!modelState.isLoading && modelState.errorCode && (
         <div className="theme-alert p-4 mb-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <PixelWarningIcon size={24} className="mt-0.5" />
             <div>
               <p className="font-display font-bold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
-                {modelState.errorCode === 'PLACEHOLDER_URL'
-                  ? 'MODEL_URL CHƯA ĐƯỢC THAY'
-                  : modelState.errorCode === 'LOCAL_MODEL_MISSING'
-                    ? 'CHƯA CÓ FILE TRONG public/model/'
-                    : 'KHÔNG TẢI ĐƯỢC MODEL'}
+                KHÔNG TẢI ĐƯỢC MEDIAPIPE
               </p>
               <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] leading-snug">
                 {modelState.errorMessage}
@@ -391,35 +452,40 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {modelState.errorCode !== 'PLACEHOLDER_URL' && (
-              <PixelButton variant="primary" size="sm" onClick={handleReplay}>
-                THỬ LẠI
-              </PixelButton>
-            )}
+            <PixelButton
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                void modelState.retryLoad().then((res) => {
+                  if (res) handleReplay();
+                });
+              }}
+            >
+              THỬ LẠI
+            </PixelButton>
             <PixelButton variant="outline" size="sm" onClick={onChangeMeme}>
-              ĐỔI MEME
+              ĐỔI POSE
             </PixelButton>
           </div>
         </div>
       )}
 
-      {/* Target Class Mismatch Notice */}
-      {!modelState.isLoading &&
-        !modelState.errorCode &&
-        modelState.modelLabels.length > 0 &&
-        !modelState.modelLabels.includes(meme.className) && (
-          <div className="theme-alert p-4 mb-5 flex items-start gap-3">
-            <PixelWarningIcon size={24} className="mt-0.5" />
-            <div>
-              <p className="font-display font-bold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
-                CHƯA KHỚP TÊN LỚP MODEL
-              </p>
-              <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] leading-snug">
-                Lớp mục tiêu &quot;{meme.className}&quot; chưa có trong model (các lớp hiện có: {modelState.modelLabels.join(', ')}). Hãy sửa lại `className` trong src/config.ts cho khớp.
-              </p>
-            </div>
-          </div>
-        )}
+      {/* Soft PoseLandmarker warning */}
+      {!modelState.isLoading && !modelState.errorCode && modelState.poseWarning && (
+        <div className="theme-subpanel p-3 mb-4 flex items-center gap-2.5 text-xs sm:text-sm font-body text-[var(--text-primary)]">
+          <PixelWarningIcon size={18} />
+          <span>{modelState.poseWarning}</span>
+        </div>
+      )}
+
+      {/* Small dataset notice */}
+      {!modelState.isLoading && !modelState.errorCode && !modelState.hasDataset && (
+        <div className="mb-3 text-center lg:text-right">
+          <span className="inline-block theme-subpanel px-2.5 py-0.5 font-body font-semibold text-xs text-[var(--accent-info)]">
+            Chưa có dataset, đang dùng luật
+          </span>
+        </div>
+      )}
 
       {/* Main 2-Column Arena */}
       {!modelState.isLoading && (
@@ -444,7 +510,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     theme === 'navy' ? 'uppercase tracking-[0.07em] text-xs' : '',
                   ].join(' ')}
                 >
-                  TARGET MEME
+                  POSE {meme.poseId}
                 </span>
                 <span
                   className={[
@@ -459,7 +525,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <span className="font-display font-bold text-xs sm:text-sm text-[var(--accent-success)]">
                 ĐẠT KHI ≥{' '}
                 <span className="font-numeric text-[11px] sm:text-xs">
-                  {Math.round(THRESHOLD * 100)}%
+                  {Math.round(activeThreshold * 100)}%
                 </span>
               </span>
             </div>
@@ -473,7 +539,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </div>
 
             <div className="text-center">
-              <h2 className="font-display font-bold text-xl sm:text-2xl text-[var(--accent-primary)] mb-1">
+              <h2 className="font-display font-bold text-lg sm:text-2xl text-[var(--accent-primary)] mb-1">
                 {meme.label}
               </h2>
               <p className="font-body font-medium text-sm sm:text-base text-[var(--text-secondary)] leading-snug">
@@ -481,23 +547,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               </p>
             </div>
 
-            {/* 3 Consecutive Stable Frames Indicator */}
+            {/* Consecutive Hold Frames Indicator (theo C.HOLD) */}
             <div className="theme-subpanel p-3 flex items-center justify-between gap-3">
               <span className="font-display font-bold text-xs sm:text-sm text-[var(--text-secondary)]">
                 GIỮ ỔN ĐỊNH (
                 <span className="font-numeric text-[10px] sm:text-xs text-[var(--text-primary)]">
-                  {stableCount}/{STABLE_FRAMES}
+                  {hud.streak}/{holdCountTotal}
                 </span>
                 )
               </span>
-              <div className="flex items-center gap-2">
-                {Array.from({ length: STABLE_FRAMES }).map((_, i) => {
-                  const lit = i < stableCount;
+              <div className="flex items-center gap-1.5">
+                {Array.from({ length: holdCountTotal }).map((_, i) => {
+                  const lit = i < hud.streak;
                   return (
                     <div
                       key={i}
                       className={[
-                        'w-6 h-5 transition-colors duration-100',
+                        'w-5 h-5 transition-colors duration-100',
                         theme === 'pixel'
                           ? 'rounded-[4px] border-2 border-[#070A15]'
                           : 'rounded-full border',
@@ -531,7 +597,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     : prepStep
                       ? 'Chuẩn bị tạo dáng!'
                       : isPlayingTimer
-                        ? 'Đang chấm điểm thời gian thực'
+                        ? 'Đang chấm điểm bằng MediaPipe'
                         : 'Đang khởi tạo camera...'}
                 </span>
               </div>
@@ -559,11 +625,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               }}
               className="theme-panel p-3 sm:p-4 transition-transform duration-150"
             >
-              <div className="relative w-full aspect-square max-h-[380px] mx-auto bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-panel)-8px)] overflow-hidden flex items-center justify-center">
-                {/* Webcam Canvas Host */}
-                <div
-                  ref={canvasHostRef}
-                  className="w-full h-full flex items-center justify-center"
+              <div className="relative w-full aspect-[4/3] max-h-[380px] mx-auto bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-panel)-8px)] overflow-hidden flex items-center justify-center">
+                {/* Shared Video Feed (mirrored by CSS) */}
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover scale-x-[-1] block"
+                />
+
+                {/* Optional Skeleton Overlay Canvas */}
+                <canvas
+                  ref={skeletonCanvasRef}
+                  className={[
+                    'absolute inset-0 w-full h-full object-cover scale-x-[-1] pointer-events-none',
+                    modelState.settings.showSkeleton ? 'block' : 'hidden',
+                  ].join(' ')}
                 />
 
                 {/* Initializing Camera Overlay */}
@@ -620,53 +698,108 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               </div>
             </div>
 
-            {/* Similarity Bar */}
-            <div className="theme-panel p-4 pt-6">
-              <PixelBar value={currentProb} threshold={THRESHOLD} />
+            {/* Similarity Bar + MẶT / TAY Sub-bars + Dynamic Hint */}
+            <div className="theme-panel p-4 pt-6 flex flex-col gap-4">
+              <PixelBar value={hud.score} threshold={activeThreshold} />
+
+              {/* Sub-bars MẶT & TAY */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                {[
+                  {
+                    title: 'MẶT',
+                    val: hud.face,
+                    thr: hud.faceThr,
+                    ok: hud.faceOk,
+                  },
+                  {
+                    title: 'TAY',
+                    val: hud.hand,
+                    thr: hud.handThr,
+                    ok: hud.handOk,
+                  },
+                ].map((sub) => {
+                  const pct = Math.max(0, Math.min(100, sub.val * 100));
+                  const thrPct = Math.round(
+                    Math.max(0, Math.min(100, sub.thr * 100))
+                  );
+                  return (
+                    <div key={sub.title} className="theme-subpanel p-2.5 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-body font-bold text-[var(--text-primary)]">
+                          {sub.title}
+                        </span>
+                        <span
+                          className={[
+                            'font-numeric text-[11px]',
+                            sub.ok
+                              ? 'text-[var(--accent-success)]'
+                              : 'text-[var(--accent-info)]',
+                          ].join(' ')}
+                        >
+                          {Math.round(pct)}% / {thrPct}%
+                        </span>
+                      </div>
+                      <div
+                        className={[
+                          'relative h-2.5 w-full overflow-visible',
+                          theme === 'pixel'
+                            ? 'bg-[#0C1020] border-2 border-[#070A15] rounded-[4px]'
+                            : 'bg-[#0B1126] border border-[rgba(148,163,255,0.22)] rounded-full',
+                        ].join(' ')}
+                      >
+                        <div className="w-full h-full overflow-hidden rounded-[inherit]">
+                          <div
+                            className="h-full transition-[width] duration-100"
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor: sub.ok
+                                ? '#34D3A0'
+                                : pct >= thrPct * 0.65
+                                  ? '#E8C27A'
+                                  : '#62B6F7',
+                            }}
+                          />
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[#E8C27A] pointer-events-none"
+                          style={{ left: `${thrPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Dòng gợi ý động tiếng Việt */}
+              <div className="theme-subpanel px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <p
+                  className={[
+                    'font-body font-semibold text-xs sm:text-sm leading-snug',
+                    dynamicHint.tone === 'good'
+                      ? 'text-[var(--accent-success)]'
+                      : dynamicHint.tone === 'warn'
+                        ? 'text-[var(--accent-warn)]'
+                        : 'text-[var(--accent-info)]',
+                  ].join(' ')}
+                >
+                  {dynamicHint.text}
+                </p>
+                <span className="font-body text-xs text-[var(--text-secondary)] shrink-0">
+                  Mẹo: {meme.hint}
+                </span>
+              </div>
             </div>
 
             {/* Debug Panel (?debug=1) */}
             {debugMode && (
-              <div className="theme-subpanel p-4">
-                <p
-                  className={[
-                    'font-display font-bold text-xs text-[var(--accent-info)] mb-3',
-                    theme === 'navy' ? 'uppercase tracking-[0.07em]' : '',
-                  ].join(' ')}
-                >
-                  DEBUG MODE (?debug=1) · XÁC SUẤT TẤT CẢ CÁC LỚP
-                </p>
-                {allPredictions.length === 0 ? (
-                  <p className="font-body font-medium text-sm text-[var(--text-secondary)]">
-                    Chưa có dữ liệu dự đoán (cần model hợp lệ và bắt đầu đếm giờ).
-                  </p>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    {allPredictions.map((item) => {
-                      const isTarget = item.className === meme.className;
-                      return (
-                        <div
-                          key={item.className}
-                          className="flex items-center justify-between gap-3 font-body font-semibold text-sm"
-                        >
-                          <span
-                            className={
-                              isTarget
-                                ? 'text-[var(--accent-primary)]'
-                                : 'text-[var(--text-primary)]'
-                            }
-                          >
-                            {item.className} {isTarget ? '(MỤC TIÊU)' : ''}
-                          </span>
-                          <span className="font-numeric text-xs text-[var(--accent-info)]">
-                            {(item.probability * 100).toFixed(1)}%
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              <PoseDebugPanel
+                snapshot={debugSnap}
+                targetPoseId={meme.poseId}
+                targetLabel={meme.label}
+                delegateUsed={modelState.delegateUsed}
+                poseAvailable={modelState.poseAvailable}
+              />
             )}
           </div>
         </div>
@@ -677,6 +810,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         <ResultOverlay
           result={result}
           memeLabel={meme.label}
+          threshold={activeThreshold}
+          holdFrames={holdCountTotal}
           onReplay={handleReplay}
           onChangeMeme={onChangeMeme}
         />

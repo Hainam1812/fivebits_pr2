@@ -79,16 +79,22 @@ export function useBirdGameLoop({
   const simRef = useRef({
     birdX: BIRD_CONFIG.LOGICAL_WIDTH * BIRD_CONFIG.BIRD_X_RATIO,
     birdY: (BIRD_CONFIG.LOGICAL_HEIGHT - BIRD_CONFIG.GROUND_HEIGHT) * 0.5,
+    prevBirdX: BIRD_CONFIG.LOGICAL_WIDTH * BIRD_CONFIG.BIRD_X_RATIO,
+    prevBirdY: (BIRD_CONFIG.LOGICAL_HEIGHT - BIRD_CONFIG.GROUND_HEIGHT) * 0.5,
     vy: 0,
     angleDeg: 0,
+    prevAngleDeg: 0,
     scaleX: 1,
     scaleY: 1,
+    prevScaleX: 1,
+    prevScaleY: 1,
     knockbackX: 0,
     wingTimer: 0,
     wingFrame: 1,
     score: 0,
     lives: BIRD_CONFIG.LIVES as number,
     scrollDistance: 0,
+    prevScrollDistance: 0,
     elapsedSec: 0,
     invincibleTimer: 0,
     hitStopTimer: 0,
@@ -158,16 +164,22 @@ export function useBirdGameLoop({
 
     s.birdX = targetPhase === 'COUNTDOWN' ? -16 : targetX;
     s.birdY = midY;
+    s.prevBirdX = s.birdX;
+    s.prevBirdY = s.birdY;
     s.vy = 0;
     s.angleDeg = 0;
+    s.prevAngleDeg = 0;
     s.scaleX = 1;
     s.scaleY = 1;
+    s.prevScaleX = 1;
+    s.prevScaleY = 1;
     s.knockbackX = 0;
     s.wingTimer = 0;
     s.wingFrame = 1;
     s.score = 0;
     s.lives = BIRD_CONFIG.LIVES;
     s.scrollDistance = 0;
+    s.prevScrollDistance = 0;
     s.invincibleTimer = 0;
     s.hitStopTimer = 0;
     s.shakeTimer = 0;
@@ -365,6 +377,7 @@ export function useBirdGameLoop({
             null,
             0
           );
+          firstPillar.prevX = firstPillar.x;
           s.lastPillarHeight = firstPillar.height;
           s.pillars.push(firstPillar);
           updatePhase('PLAYING');
@@ -538,12 +551,26 @@ export function useBirdGameLoop({
           s.lastPillarHeight,
           s.score
         );
+        created.prevX = created.x;
         s.lastPillarHeight = created.height;
         s.pillars.push(created);
       }
     };
 
-    const render = () => {
+    const snapshotPrevState = () => {
+      const s = simRef.current;
+      s.prevScrollDistance = s.scrollDistance;
+      s.prevBirdX = s.birdX + s.knockbackX;
+      s.prevBirdY = s.birdY;
+      s.prevAngleDeg = s.angleDeg;
+      s.prevScaleX = s.scaleX;
+      s.prevScaleY = s.scaleY;
+      for (let i = 0; i < s.pillars.length; i++) {
+        s.pillars[i].prevX = s.pillars[i].x;
+      }
+    };
+
+    const render = (alpha: number) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
@@ -552,22 +579,34 @@ export function useBirdGameLoop({
       ctx.imageSmoothingEnabled = false;
       const s = simRef.current;
       const currentTheme = themeRef.current;
+      const t = phaseRef.current === 'PAUSED' ? 1 : alpha;
+
+      const interpScroll =
+        s.prevScrollDistance + (s.scrollDistance - s.prevScrollDistance) * t;
+      const currBirdX = s.birdX + s.knockbackX;
+      const interpBirdX = s.prevBirdX + (currBirdX - s.prevBirdX) * t;
+      const interpBirdY = s.prevBirdY + (s.birdY - s.prevBirdY) * t;
+      const interpAngle = s.prevAngleDeg + (s.angleDeg - s.prevAngleDeg) * t;
+      const interpScaleX = s.prevScaleX + (s.scaleX - s.prevScaleX) * t;
+      const interpScaleY = s.prevScaleY + (s.scaleY - s.prevScaleY) * t;
 
       drawSceneBackground(
         ctx,
         currentTheme,
-        s.scrollDistance,
+        interpScroll,
         s.elapsedSec,
         reducedMotionRef.current
       );
 
-      // Vẽ cột
+      // Vẽ cột (nội suy vị trí theo alpha để mượt ở mọi tần số quét)
       for (let i = 0; i < s.pillars.length; i++) {
-        drawPillar(ctx, s.pillars[i], currentTheme);
+        const p = s.pillars[i];
+        const px = p.prevX !== undefined ? p.prevX + (p.x - p.prevX) * t : p.x;
+        drawPillar(ctx, p, currentTheme, px);
       }
 
       // Vẽ mặt đất cuộn
-      drawGround(ctx, currentTheme, s.scrollDistance);
+      drawGround(ctx, currentTheme, interpScroll);
 
       // Vẽ hạt bụi / va chạm từ pool
       drawPoolParticles(ctx, poolRef.current);
@@ -578,12 +617,12 @@ export function useBirdGameLoop({
 
       drawBird(
         ctx,
-        s.birdX + s.knockbackX,
-        s.birdY,
+        interpBirdX,
+        interpBirdY,
         s.wingFrame,
-        s.angleDeg,
-        s.scaleX,
-        s.scaleY,
+        interpAngle,
+        interpScaleX,
+        interpScaleY,
         currentTheme,
         blinkHidden
       );
@@ -611,9 +650,9 @@ export function useBirdGameLoop({
     };
 
     const tick = (now: number) => {
-      const frameDt = Math.min((now - lastTime) / 1000, 0.1);
+      const frameDt = Math.min((now - lastTime) / 1000, 0.08);
       lastTime = now;
-      accumulator += frameDt;
+      accumulator = Math.min(accumulator + frameDt, FIXED_DT * 4);
 
       fpsCounter += 1;
       fpsTimer += frameDt;
@@ -624,15 +663,16 @@ export function useBirdGameLoop({
       }
 
       while (accumulator >= FIXED_DT) {
+        snapshotPrevState();
         stepPhysics(FIXED_DT);
         accumulator -= FIXED_DT;
       }
 
-      render();
+      render(accumulator / FIXED_DT);
 
       if (debugModeRef.current) {
         debugSyncTimer += frameDt;
-        if (debugSyncTimer >= 0.1) {
+        if (debugSyncTimer >= 0.2) {
           debugSyncTimer = 0;
           const s = simRef.current;
           setDebugStats({

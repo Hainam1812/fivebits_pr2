@@ -1,41 +1,49 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { BIRD_CONFIG, THRESHOLD } from '../config';
+import {
+  BIRD_CONFIG,
+  BIRD_HOLD_FRAMES_MAP,
+  POSE_CONFIG,
+} from '../config';
+import { PD, poseEngine, thrOf } from '../lib/poseEngine';
 import type {
   BirdGamePhase,
   CameraErrorCode,
   PoseDebugStats,
-  PredictionResult,
+  PoseEngineSnapshot,
+  PoseId,
 } from '../types';
-import type { TeachableModelState } from './useTeachableModel';
-
-declare const tmImage: any;
+import type { PoseEngineHookState } from './usePoseEngine';
 
 interface UsePoseControlOptions {
   enabled: boolean;
   phase: BirdGamePhase;
-  targetClassName: string;
-  modelState: TeachableModelState;
-  cameraHostRef: RefObject<HTMLDivElement | null>;
+  targetPoseId: PoseId;
+  modelState: PoseEngineHookState;
+  videoRef: RefObject<HTMLVideoElement | null>;
+  skeletonCanvasRef: RefObject<HTMLCanvasElement | null>;
   debugMode: boolean;
+  onFlapChange?: (flapping: boolean) => void;
 }
 
+const HUD_THROTTLE_MS = 66; // <= ~15fps
+
 const EMPTY_DEBUG: PoseDebugStats = {
-  allPredictions: [],
-  ema: 0,
-  passed: false,
+  snapshot: null,
+  passedRaw: false,
   holdingLift: false,
   inGracePeriod: false,
-  stableCount: 0,
   predictMs: 0,
 };
 
 export function usePoseControl({
   enabled,
   phase,
-  targetClassName,
+  targetPoseId,
   modelState,
-  cameraHostRef,
+  videoRef,
+  skeletonCanvasRef,
   debugMode,
+  onFlapChange,
 }: UsePoseControlOptions) {
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<CameraErrorCode>(null);
@@ -43,34 +51,44 @@ export function usePoseControl({
   const [cameraRetryKey, setCameraRetryKey] = useState(0);
 
   const [similarity, setSimilarity] = useState(0);
+  const [faceScore, setFaceScore] = useState(0);
+  const [handScore, setHandScore] = useState(0);
+  const [faceThr, setFaceThr] = useState(() => thrOf(PD[targetPoseId].face));
+  const [handThr, setHandThr] = useState(() => thrOf(PD[targetPoseId].hand));
+  const [faceOk, setFaceOk] = useState(false);
+  const [handOk, setHandOk] = useState(false);
   const [isFlapping, setIsFlapping] = useState(false);
   const [inGracePeriod, setInGracePeriod] = useState(false);
   const [debugStats, setDebugStats] = useState<PoseDebugStats>(EMPTY_DEBUG);
 
-  const webcamRef = useRef<any | null>(null);
-  const rafIdRef = useRef<number | null>(null);
-  const predictTimerRef = useRef<number | null>(null);
   const holdTimeoutRef = useRef<number | null>(null);
   const graceTimeoutRef = useRef<number | null>(null);
-  const predictingRef = useRef(false);
-
-  const emaRef = useRef(0);
-  const stableCountRef = useRef(0);
   const holdUntilRef = useRef(0);
   const graceUntilRef = useRef(0);
-  const epochRef = useRef(0);
+  const latestSnapRef = useRef<PoseEngineSnapshot | null>(null);
+  const lastHudSyncRef = useRef(0);
+  const lastDebugSyncRef = useRef(0);
+  const lastFlapRef = useRef(false);
 
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
 
-  const targetClassNameRef = useRef(targetClassName);
-  targetClassNameRef.current = targetClassName;
-
-  const modelRef = useRef<any | null>(modelState.model);
-  modelRef.current = modelState.model;
+  const targetPoseIdRef = useRef(targetPoseId);
+  targetPoseIdRef.current = targetPoseId;
 
   const debugModeRef = useRef(debugMode);
   debugModeRef.current = debugMode;
+
+  const onFlapChangeRef = useRef(onFlapChange);
+  onFlapChangeRef.current = onFlapChange;
+
+  const notifyFlap = useCallback((flapping: boolean) => {
+    if (lastFlapRef.current !== flapping) {
+      lastFlapRef.current = flapping;
+      onFlapChangeRef.current?.(flapping);
+      setIsFlapping(flapping);
+    }
+  }, []);
 
   const clearTimers = useCallback(() => {
     if (holdTimeoutRef.current !== null) {
@@ -84,14 +102,23 @@ export function usePoseControl({
   }, []);
 
   const resetPoseTracking = useCallback(
-    (withGracePeriod: boolean) => {
-      epochRef.current += 1;
+    (withGracePeriod: boolean, overridePoseId?: PoseId) => {
       clearTimers();
-      emaRef.current = 0;
-      stableCountRef.current = 0;
       holdUntilRef.current = 0;
+      lastHudSyncRef.current = 0;
+      notifyFlap(false);
+
+      const activeId = overridePoseId ?? targetPoseIdRef.current;
+      poseEngine.setTarget(activeId);
+      poseEngine.reset();
+
       setSimilarity(0);
-      setIsFlapping(false);
+      setFaceScore(0);
+      setHandScore(0);
+      setFaceThr(thrOf(PD[activeId].face));
+      setHandThr(thrOf(PD[activeId].hand));
+      setFaceOk(false);
+      setHandOk(false);
 
       if (withGracePeriod) {
         graceUntilRef.current = performance.now() + BIRD_CONFIG.GRACE_PERIOD_MS;
@@ -108,55 +135,34 @@ export function usePoseControl({
       if (debugModeRef.current) {
         setDebugStats((prev) => ({
           ...prev,
-          ema: 0,
-          passed: false,
+          passedRaw: false,
           holdingLift: false,
           inGracePeriod: withGracePeriod,
-          stableCount: 0,
         }));
       }
     },
-    [clearTimers]
+    [clearTimers, notifyFlap]
   );
 
-  const resetForMemeChange = useCallback(() => {
-    resetPoseTracking(true);
-  }, [resetPoseTracking]);
+  const resetForMemeChange = useCallback(
+    (nextPoseId?: PoseId) => {
+      resetPoseTracking(true, nextPoseId);
+    },
+    [resetPoseTracking]
+  );
 
-  const stopCameraAndTimers = useCallback(() => {
-    clearTimers();
-    if (predictTimerRef.current !== null) {
-      window.clearInterval(predictTimerRef.current);
-      predictTimerRef.current = null;
-    }
-    if (rafIdRef.current !== null) {
-      cancelAnimationFrame(rafIdRef.current);
-      rafIdRef.current = null;
-    }
-    if (webcamRef.current) {
-      try {
-        webcamRef.current.stop();
-      } catch {
-        // Ignore webcam stop error
-      }
-      webcamRef.current = null;
-    }
-    if (cameraHostRef.current) {
-      cameraHostRef.current.innerHTML = '';
-    }
-    predictingRef.current = false;
-    setCameraReady(false);
-  }, [cameraHostRef, clearTimers]);
-
-  // 1. Tải model dùng chung (chỉ tải một lần nhờ useTeachableModel) và khởi động camera
+  // 1. Nạp MediaPipe (1 lần) và giữ shared camera stream
   useEffect(() => {
     if (!enabled) {
-      stopCameraAndTimers();
+      poseEngine.stop();
+      poseEngine.setSkeletonCanvas(null);
       resetPoseTracking(false);
+      setCameraReady(false);
       return;
     }
 
     let cancelled = false;
+    poseEngine.retainCamera();
     setCameraReady(false);
     setCameraError(null);
     setCameraErrorMsg(null);
@@ -164,14 +170,6 @@ export function usePoseControl({
     const initPoseHardware = async () => {
       await modelState.ensureModelLoaded();
       if (cancelled) return;
-
-      if (typeof tmImage === 'undefined') {
-        setCameraError('CAMERA_ERROR');
-        setCameraErrorMsg(
-          'Thư viện Teachable Machine chưa được nạp. Bạn có thể chuyển sang Chế độ thử (Space).'
-        );
-        return;
-      }
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setCameraError('NO_CAMERA');
@@ -182,38 +180,19 @@ export function usePoseControl({
       }
 
       try {
-        // Webcam tỷ lệ 4:3 lật gương
-        const webcam = new tmImage.Webcam(320, 240, true);
-        await webcam.setup();
-        await webcam.play();
+        const stream = await poseEngine.startCamera();
+        if (cancelled) return;
 
-        if (cancelled) {
-          try {
-            webcam.stop();
-          } catch {
+        const videoEl = videoRef.current;
+        if (videoEl) {
+          if (videoEl.srcObject !== stream) {
+            videoEl.srcObject = stream;
+          }
+          await videoEl.play().catch(() => {
             // ignore
-          }
-          return;
+          });
         }
-
-        webcamRef.current = webcam;
-        if (cameraHostRef.current) {
-          cameraHostRef.current.innerHTML = '';
-          const canvas = webcam.canvas as HTMLCanvasElement;
-          canvas.className = 'w-full h-full object-cover pixelated block';
-          cameraHostRef.current.appendChild(canvas);
-        }
-
         setCameraReady(true);
-
-        const updateWebcamFrame = () => {
-          if (cancelled) return;
-          if (webcamRef.current) {
-            webcamRef.current.update();
-          }
-          rafIdRef.current = requestAnimationFrame(updateWebcamFrame);
-        };
-        rafIdRef.current = requestAnimationFrame(updateWebcamFrame);
       } catch (err: unknown) {
         if (cancelled) return;
         const errorObj = err as { name?: string };
@@ -246,136 +225,139 @@ export function usePoseControl({
 
     return () => {
       cancelled = true;
-      stopCameraAndTimers();
+      poseEngine.stop();
+      poseEngine.setOptions({ holdFrames: null });
+      poseEngine.setTarget(null);
+      poseEngine.setSkeletonCanvas(null);
+      poseEngine.releaseCamera();
       resetPoseTracking(false);
+      setCameraReady(false);
     };
-    // Chỉ phụ thuộc enabled + cameraRetryKey để không tắt/bật lại camera khi đổi theme hay fullscreen
+    // Chỉ phụ thuộc enabled + cameraRetryKey để giữ shared camera stream khi đổi theme/fullscreen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, cameraRetryKey]);
 
-  // 2. Vòng dự đoán độc lập (120ms/lần) chỉ chạy khi PLAYING và không pause
+  // Đồng bộ skeleton canvas
   useEffect(() => {
-    if (!enabled || phase !== 'PLAYING' || !cameraReady) {
-      if (predictTimerRef.current !== null) {
-        window.clearInterval(predictTimerRef.current);
-        predictTimerRef.current = null;
-      }
+    if (!enabled || !cameraReady || phase !== 'PLAYING') {
+      poseEngine.setSkeletonCanvas(null);
+      return;
+    }
+    poseEngine.setSkeletonCanvas(
+      modelState.settings.showSkeleton ? skeletonCanvasRef.current : null
+    );
+    return () => {
+      poseEngine.setSkeletonCanvas(null);
+    };
+  }, [enabled, cameraReady, phase, modelState.settings.showSkeleton, skeletonCanvasRef]);
+
+  // Đồng bộ vạch ngưỡng khi người dùng chỉnh trong Cài đặt
+  useEffect(() => {
+    setFaceThr(thrOf(PD[targetPoseId].face));
+    setHandThr(thrOf(PD[targetPoseId].hand));
+  }, [targetPoseId, modelState.settings.threshold]);
+
+  // 2. Vòng nhận diện tách khỏi vòng vẽ canvas Bird; chỉ chạy khi PLAYING & tab đang hiển thị
+  useEffect(() => {
+    if (!enabled || phase !== 'PLAYING' || !cameraReady || !modelState.model) {
+      poseEngine.stop();
       resetPoseTracking(false);
       return;
     }
 
-    // Khi mới vào PLAYING (hoặc tiếp tục từ PAUSE): reset EMA & bộ ổn định
-    resetPoseTracking(false);
+    poseEngine.setOptions({ holdFrames: BIRD_HOLD_FRAMES_MAP });
+    resetPoseTracking(false, targetPoseIdRef.current);
 
-    const runPredict = () => {
-      const model = modelRef.current;
-      const webcam = webcamRef.current;
-      if (!model || !webcam?.canvas || predictingRef.current) return;
+    const unsubscribe = poseEngine.subscribe((snap) => {
+      latestSnapRef.current = snap;
       if (phaseRef.current !== 'PLAYING') return;
 
       const now = performance.now();
       if (now < graceUntilRef.current) {
-        // Trong thời gian ân hạn: giữ nguyên trọng lực bình thường, không tích lũy pose cũ
-        emaRef.current = 0;
-        stableCountRef.current = 0;
         holdUntilRef.current = 0;
-        setSimilarity(0);
-        setIsFlapping(false);
+        notifyFlap(false);
         return;
       }
 
-      const callEpoch = epochRef.current;
-      const startedAt = performance.now();
-      predictingRef.current = true;
-
-      model
-        .predict(webcam.canvas)
-        .then((predictions: PredictionResult[]) => {
-          if (phaseRef.current !== 'PLAYING') return;
-          if (callEpoch !== epochRef.current) return;
-          const completedAt = performance.now();
-          if (completedAt < graceUntilRef.current) return;
-
-          const predictMs = Math.round(completedAt - startedAt);
-          const matched = predictions.find(
-            (p) => p.className === targetClassNameRef.current
-          );
-          const rawProb = matched ? matched.probability : 0;
-
-          // Làm mượt EMA
-          const nextEma =
-            BIRD_CONFIG.SMOOTHING * rawProb +
-            (1 - BIRD_CONFIG.SMOOTHING) * emaRef.current;
-          emaRef.current = nextEma;
-          setSimilarity(nextEma);
-
-          // Kiểm tra đạt ngưỡng liên tiếp STABLE_FRAMES_BIRD lần
-          if (nextEma >= THRESHOLD) {
-            stableCountRef.current += 1;
-          } else {
-            stableCountRef.current = 0;
-          }
-
-          const passed =
-            stableCountRef.current >= BIRD_CONFIG.STABLE_FRAMES_BIRD;
-
-          if (passed) {
-            holdUntilRef.current = completedAt + BIRD_CONFIG.HOLD_MS;
-            if (holdTimeoutRef.current !== null) {
-              window.clearTimeout(holdTimeoutRef.current);
+      // Không làm mượt EMA lần thứ 2; dùng trực tiếp target.passedRaw + giữ HOLD_MS
+      const passedRaw = snap.target.passedRaw;
+      if (passedRaw) {
+        holdUntilRef.current = now + BIRD_CONFIG.HOLD_MS;
+        if (holdTimeoutRef.current !== null) {
+          window.clearTimeout(holdTimeoutRef.current);
+        }
+        holdTimeoutRef.current = window.setTimeout(() => {
+          holdTimeoutRef.current = null;
+          if (performance.now() >= holdUntilRef.current) {
+            notifyFlap(false);
+            if (debugModeRef.current) {
+              setDebugStats((prev) => ({
+                ...prev,
+                holdingLift: false,
+                passedRaw: false,
+              }));
             }
-            holdTimeoutRef.current = window.setTimeout(() => {
-              holdTimeoutRef.current = null;
-              if (performance.now() >= holdUntilRef.current) {
-                setIsFlapping(false);
-                if (debugModeRef.current) {
-                  setDebugStats((prev) => ({
-                    ...prev,
-                    holdingLift: false,
-                    passed: false,
-                  }));
-                }
-              }
-            }, BIRD_CONFIG.HOLD_MS + 8);
           }
+        }, BIRD_CONFIG.HOLD_MS + 8);
+      }
 
-          const holdingLift = completedAt < holdUntilRef.current;
-          setIsFlapping(passed || holdingLift);
+      const holdingLift = now < holdUntilRef.current;
+      const flappingNow = passedRaw || holdingLift;
+      notifyFlap(flappingNow);
 
-          if (debugModeRef.current) {
-            setDebugStats({
-              allPredictions: predictions,
-              ema: nextEma,
-              passed,
-              holdingLift,
-              inGracePeriod: false,
-              stableCount: stableCountRef.current,
-              predictMs,
-            });
-          }
-        })
-        .catch(() => {
-          // Bỏ qua lỗi dự đoán đơn lẻ của 1 frame
-        })
-        .finally(() => {
-          predictingRef.current = false;
-        });
+      // Throttle HUD setState <= ~15fps
+      if (now - lastHudSyncRef.current >= HUD_THROTTLE_MS) {
+        lastHudSyncRef.current = now;
+        setSimilarity(snap.target.score);
+        setFaceScore(snap.target.face);
+        setHandScore(snap.target.hand);
+        setFaceThr(snap.target.faceThr);
+        setHandThr(snap.target.handThr);
+        setFaceOk(snap.target.faceOk);
+        setHandOk(snap.target.handOk);
+        if (debugModeRef.current && now - lastDebugSyncRef.current >= 200) {
+          lastDebugSyncRef.current = now;
+          setDebugStats({
+            snapshot: snap,
+            passedRaw,
+            holdingLift,
+            inGracePeriod: false,
+            predictMs: snap.inferMs,
+          });
+        }
+      }
+    });
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        poseEngine.stop();
+        notifyFlap(false);
+      }
     };
+    document.addEventListener('visibilitychange', handleVisibility);
 
-    runPredict();
-    predictTimerRef.current = window.setInterval(
-      runPredict,
-      BIRD_CONFIG.PREDICT_INTERVAL_MS_BIRD
-    );
+    poseEngine.start({
+      intervalMs: POSE_CONFIG.PREDICT_INTERVAL_MS_BIRD,
+      timeSlice: true,
+    });
 
     return () => {
-      if (predictTimerRef.current !== null) {
-        window.clearInterval(predictTimerRef.current);
-        predictTimerRef.current = null;
-      }
+      document.removeEventListener('visibilitychange', handleVisibility);
+      unsubscribe();
+      poseEngine.stop();
+      poseEngine.setOptions({ holdFrames: null });
+      poseEngine.setTarget(null);
       clearTimers();
     };
-  }, [enabled, phase, cameraReady, clearTimers, resetPoseTracking]);
+  }, [
+    enabled,
+    phase,
+    cameraReady,
+    modelState.model,
+    clearTimers,
+    resetPoseTracking,
+    notifyFlap,
+  ]);
 
   const retryCamera = useCallback(() => {
     setCameraRetryKey((k) => k + 1);
@@ -386,6 +368,12 @@ export function usePoseControl({
     cameraError,
     cameraErrorMsg,
     similarity,
+    faceScore,
+    handScore,
+    faceThr,
+    handThr,
+    faceOk,
+    handOk,
     isFlapping,
     inGracePeriod,
     debugStats,

@@ -3,6 +3,7 @@ import { BIRD_CONFIG } from '../config';
 export interface Pillar {
   id: number;
   x: number;
+  prevX?: number;
   width: number;
   height: number;
   passed: boolean;
@@ -30,7 +31,7 @@ export function computeMaxSafeHeightDelta(
   const travelSeconds = spacing / safeSpeed;
   const poseLagSeconds =
     (BIRD_CONFIG.GRACE_PERIOD_MS +
-      BIRD_CONFIG.PREDICT_INTERVAL_MS_BIRD * BIRD_CONFIG.STABLE_FRAMES_BIRD) /
+      BIRD_CONFIG.PREDICT_INTERVAL_MS_BIRD * BIRD_CONFIG.BIRD_HOLD_FRAMES) /
     1000;
   const effectiveFlightSeconds = Math.max(0.45, travelSeconds - poseLagSeconds);
   const maxClimb =
