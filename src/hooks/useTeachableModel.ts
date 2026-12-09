@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  EMBEDDED_METADATA_JSON,
+  EMBEDDED_MODEL_JSON,
+  EMBEDDED_WEIGHTS_BASE64,
+  HAS_EMBEDDED_MODEL,
+} from 'virtual:embedded-model';
 import { MODEL_URL } from '../config';
 import type { ModelErrorCode } from '../types';
 
@@ -17,7 +23,8 @@ export interface TeachableModelState {
 }
 
 function isLocalModelPath(url: string): boolean {
-  return url.trim().startsWith('/');
+  const trimmed = url.trim();
+  return trimmed.startsWith('/') || trimmed.startsWith('./');
 }
 
 function isPlaceholderModelUrl(url: string): boolean {
@@ -31,6 +38,15 @@ function isPlaceholderModelUrl(url: string): boolean {
   } catch {
     return true;
   }
+}
+
+function decodeBase64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }
 
 async function verifyLocalJsonExists(url: string): Promise<boolean> {
@@ -90,7 +106,7 @@ export function useTeachableModel(): TeachableModelState {
     if (typeof tmImage === 'undefined') {
       setErrorCode('SCRIPT_NOT_LOADED');
       setErrorMessage(
-        'Không nạp được thư viện Teachable Machine từ CDN. Kiểm tra kết nối mạng và tải lại trang.'
+        'Không nạp được thư viện Teachable Machine. Hãy kiểm tra lại trình duyệt hoặc tải lại trang.'
       );
       return null;
     }
@@ -120,24 +136,48 @@ export function useTeachableModel(): TeachableModelState {
 
     const promise = (async () => {
       try {
-        if (isLocal) {
-          const [hasModelJson, hasMetaJson] = await Promise.all([
-            verifyLocalJsonExists(modelURL),
-            verifyLocalJsonExists(metadataURL),
-          ]);
-          if (!hasModelJson || !hasMetaJson) {
-            clearProgressTimer();
-            setLoadingProgress(0);
-            setIsLoading(false);
-            setErrorCode('LOCAL_MODEL_MISSING');
-            setErrorMessage(
-              `Chưa tìm thấy file trong thư mục public${base} (cần đủ model.json, metadata.json và weights.bin). Hãy chép 3 file vào public${base} rồi bấm THỬ TẢI LẠI.`
-            );
-            return null;
+        let loadedModel: any;
+
+        if (isLocal && HAS_EMBEDDED_MODEL) {
+          // Nạp trực tiếp model đã nhúng sẵn trong bộ nhớ (hoạt động offline & 1 file HTML)
+          const weightsBytes = decodeBase64ToBytes(EMBEDDED_WEIGHTS_BASE64);
+          const modelFile = new File([EMBEDDED_MODEL_JSON], 'model.json', {
+            type: 'application/json',
+          });
+          const weightsFile = new File([weightsBytes], 'weights.bin', {
+            type: 'application/octet-stream',
+          });
+          const metadataFile = new File(
+            [EMBEDDED_METADATA_JSON],
+            'metadata.json',
+            { type: 'application/json' }
+          );
+          loadedModel = await tmImage.loadFromFiles(
+            modelFile,
+            weightsFile,
+            metadataFile
+          );
+        } else {
+          if (isLocal) {
+            const [hasModelJson, hasMetaJson] = await Promise.all([
+              verifyLocalJsonExists(modelURL),
+              verifyLocalJsonExists(metadataURL),
+            ]);
+            if (!hasModelJson || !hasMetaJson) {
+              clearProgressTimer();
+              setLoadingProgress(0);
+              setIsLoading(false);
+              setErrorCode('LOCAL_MODEL_MISSING');
+              setErrorMessage(
+                `Chưa tìm thấy file trong thư mục public/model/ (cần đủ model.json, metadata.json và weights.bin). Hãy chép 3 file vào public/model/ rồi bấm THỬ TẢI LẠI.`
+              );
+              return null;
+            }
           }
+
+          loadedModel = await tmImage.load(modelURL, metadataURL);
         }
 
-        const loadedModel = await tmImage.load(modelURL, metadataURL);
         const labels: string[] =
           typeof loadedModel?.getClassLabels === 'function'
             ? loadedModel.getClassLabels()
@@ -157,7 +197,7 @@ export function useTeachableModel(): TeachableModelState {
         setErrorCode('MODEL_LOAD_ERROR');
         setErrorMessage(
           isLocal
-            ? `Không nạp được model từ public${base}. Kiểm tra xem weights.bin đã đặt cùng thư mục với model.json và đúng định dạng Teachable Machine chưa.`
+            ? 'Không nạp được model AI đã nhúng. Kiểm tra lại bộ 3 file model.json, metadata.json và weights.bin.'
             : 'Không tải được model từ MODEL_URL. Kiểm tra lại đường dẫn đã Upload (Shareable Link) và quyền truy cập mạng.'
         );
         return null;
