@@ -16,9 +16,7 @@ export interface PoseEngineHookState {
   loadingStatus: string;
   errorCode: ModelErrorCode;
   errorMessage: string | null;
-  poseWarning: string | null;
   delegateUsed: 'GPU' | 'CPU';
-  poseAvailable: boolean;
   hasDataset: boolean;
   datasetCounts: DatasetCounts;
   settings: PoseSettings;
@@ -29,6 +27,7 @@ export interface PoseEngineHookState {
     jsonText: string,
     replace: boolean
   ) => { ok: true; result: DatasetLoadResult } | { ok: false; error: string };
+  runBenchmark: typeof poseEngine.runBenchmark;
 }
 
 const DEFAULT_POSE_LABELS = Object.values(PD).map((p) => p.name);
@@ -40,7 +39,7 @@ export function usePoseEngine(): PoseEngineHookState {
       mode: initial.mode,
       threshold: initial.threshold,
       knnK: initial.knnK,
-      usePose: initial.usePose,
+      priority: initial.priority,
       lowPower: initial.lowPower,
     });
     return initial;
@@ -54,9 +53,7 @@ export function usePoseEngine(): PoseEngineHookState {
   const [loadingStatus, setLoadingStatus] = useState('Đang tải MediaPipe...');
   const [errorCode, setErrorCode] = useState<ModelErrorCode>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [poseWarning, setPoseWarning] = useState<string | null>(null);
   const [delegateUsed, setDelegateUsed] = useState<'GPU' | 'CPU'>('GPU');
-  const [poseAvailable, setPoseAvailable] = useState(false);
   const [hasDataset, setHasDataset] = useState(false);
   const [datasetCounts, setDatasetCounts] = useState<DatasetCounts>(() =>
     poseEngine.getDatasetCounts()
@@ -77,8 +74,6 @@ export function usePoseEngine(): PoseEngineHookState {
       const status = poseEngine.getEngineStatus();
       setModel(poseEngine);
       setDelegateUsed(status.delegateUsed);
-      setPoseAvailable(status.poseAvailable);
-      setPoseWarning(status.poseWarning);
       setHasDataset(status.hasDataset);
       setDatasetCounts(status.counts);
       return poseEngine;
@@ -97,7 +92,6 @@ export function usePoseEngine(): PoseEngineHookState {
     const promise = (async () => {
       try {
         const res = await poseEngine.init({
-          usePose: settings.usePose,
           onStatus: (message, progress) => {
             if (!mountedRef.current) return;
             setLoadingStatus(message);
@@ -108,8 +102,6 @@ export function usePoseEngine(): PoseEngineHookState {
 
         setModel(poseEngine);
         setDelegateUsed(res.delegateUsed);
-        setPoseAvailable(res.poseAvailable);
-        setPoseWarning(res.poseWarning);
         setHasDataset(res.hasDataset);
         setDatasetCounts(res.counts);
         setLoadingProgress(100);
@@ -131,7 +123,7 @@ export function usePoseEngine(): PoseEngineHookState {
 
     loadPromiseRef.current = promise;
     return promise;
-  }, [settings.usePose]);
+  }, []);
 
   const retryLoad = useCallback(async () => {
     setModel(null);
@@ -151,7 +143,7 @@ export function usePoseEngine(): PoseEngineHookState {
         mode: next.mode,
         threshold: next.threshold,
         knnK: next.knnK,
-        usePose: next.usePose,
+        priority: next.priority,
         lowPower: next.lowPower,
       });
       return next;
@@ -190,9 +182,7 @@ export function usePoseEngine(): PoseEngineHookState {
     loadingStatus,
     errorCode,
     errorMessage,
-    poseWarning,
     delegateUsed,
-    poseAvailable,
     hasDataset,
     datasetCounts,
     settings,
@@ -200,5 +190,6 @@ export function usePoseEngine(): PoseEngineHookState {
     retryLoad,
     updateSettings,
     importDatasetJson,
+    runBenchmark: poseEngine.runBenchmark,
   };
 }

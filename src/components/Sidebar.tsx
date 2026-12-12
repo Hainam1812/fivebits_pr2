@@ -1,7 +1,12 @@
 import React from 'react';
 import { sfx } from '../lib/sfx';
 import type { GameMode } from '../types';
-import { PixelBirdIcon, PixelFaceIcon, PixelGearIcon } from './PixelIcons';
+import {
+  PixelBirdIcon,
+  PixelFaceIcon,
+  PixelGearIcon,
+  PixelMusicIcon,
+} from './PixelIcons';
 import { useTheme } from './ThemeProvider';
 
 interface SidebarProps {
@@ -24,6 +29,11 @@ const MODE_ITEMS: Array<{
     id: 'bird',
     label: 'Meme Bird',
     sublabel: 'Bay vượt cột',
+  },
+  {
+    id: 'beat',
+    label: 'Meme Beat',
+    sublabel: 'Nhịp điệu',
   },
 ];
 
@@ -79,8 +89,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   {item.id === 'mimic' ? (
                     <PixelFaceIcon size={20} />
-                  ) : (
+                  ) : item.id === 'bird' ? (
                     <PixelBirdIcon size={20} />
+                  ) : (
+                    <PixelMusicIcon size={20} />
                   )}
                   <div className="flex flex-col min-w-0">
                     <span className="font-display font-bold text-sm leading-tight truncate">
@@ -134,7 +146,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-header)] px-3 py-2"
       >
         <div className="flex items-center gap-2 max-w-md mx-auto">
-          <div className="grid grid-cols-2 gap-2 flex-1">
+          <div className="grid grid-cols-3 gap-1.5 flex-1">
             {MODE_ITEMS.map((item) => {
               const active = activeMode === item.id;
               return (
@@ -144,7 +156,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={() => handleClick(item.id)}
                   aria-current={active ? 'page' : undefined}
                   className={[
-                    'min-h-[44px] px-2.5 py-2 flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-150',
+                    'min-h-[44px] px-1.5 py-1.5 flex items-center justify-center gap-1 cursor-pointer transition-all duration-150',
                     'rounded-[var(--radius-control)] border-[var(--border-width-sm)]',
                     'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
                     active
@@ -155,11 +167,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   ].join(' ')}
                 >
                   {item.id === 'mimic' ? (
-                    <PixelFaceIcon size={17} />
+                    <PixelFaceIcon size={16} />
+                  ) : item.id === 'bird' ? (
+                    <PixelBirdIcon size={16} />
                   ) : (
-                    <PixelBirdIcon size={17} />
+                    <PixelMusicIcon size={16} />
                   )}
-                  <span className="font-display font-bold text-xs whitespace-nowrap">
+                  <span className="font-display font-bold text-[11px] truncate">
                     {item.label}
                   </span>
                 </button>

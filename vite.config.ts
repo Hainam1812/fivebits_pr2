@@ -21,6 +21,9 @@ export default defineConfig(({ command }) => {
       copyPublicDir: false,
       assetsInlineLimit: Number.MAX_SAFE_INTEGER,
     },
+    worker: {
+      format: 'es',
+    },
     plugins: [
       react(),
       tailwindcss(),

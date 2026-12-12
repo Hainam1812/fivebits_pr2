@@ -518,12 +518,20 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                   handThr={pose.handThr}
                   faceOk={pose.faceOk}
                   handOk={pose.handOk}
+                  needsHand={pose.needsHand}
                   controlMode={controlMode}
                   isFlapping={pose.isFlapping}
                   inGracePeriod={pose.inGracePeriod}
                 />
               </div>
             </div>
+
+            {controlMode === 'pose' && phase === 'PLAYING' && pose.degradedReason && (
+              <div className="theme-subpanel self-start max-w-md px-2.5 py-1.5 flex items-center gap-2 text-[11px] font-body font-medium text-[var(--accent-warn)]">
+                <PixelWarningIcon size={15} />
+                <span>{pose.degradedReason}</span>
+              </div>
+            )}
           </div>
 
           {/* MÀN HÌNH ĐANG TẢI MEDIAPIPE */}
@@ -620,7 +628,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                 {controlMode === 'pose' ? (
                   <p className="font-body font-semibold text-xs sm:text-sm text-[var(--text-secondary)] leading-snug">
                     <span className="text-[var(--accent-info)] font-bold">
-                      Hãy cho thấy mặt và tay trong khung camera.
+                      Hãy cho thấy mặt (và tay với Pose 2–5) trong khung camera.
                     </span>{' '}
                     Giữ đúng pose mục tiêu để bay lên, thả pose để hạ xuống. Vượt
                     mỗi cột sẽ đổi sang pose mới!
@@ -640,12 +648,6 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                   </p>
                 )}
 
-                {/* Cảnh báo nhẹ PoseLandmarker hoặc thông báo dataset */}
-                {controlMode === 'pose' && modelState.poseWarning && (
-                  <p className="font-body font-medium text-[11px] text-[var(--accent-warn)] leading-tight">
-                    {modelState.poseWarning}
-                  </p>
-                )}
                 {controlMode === 'pose' && !modelState.hasDataset && (
                   <p className="font-body font-semibold text-[11px] text-[var(--accent-info)] leading-tight">
                     Chưa có dataset, đang dùng luật
@@ -854,7 +856,6 @@ export const BirdGame: React.FC<BirdGameProps> = ({
               targetPoseId={targetMeme.poseId}
               targetLabel={targetMeme.label}
               delegateUsed={modelState.delegateUsed}
-              poseAvailable={modelState.poseAvailable}
               birdExtra={{
                 fps: debugStats.fps,
                 vy: debugStats.vy,

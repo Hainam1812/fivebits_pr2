@@ -1,0 +1,85 @@
+THÊM MỘT GAME THỨ BA vào app "MEME MIMIC" hiện có: "MEME BEAT" (game nhịp điệu kiểu Friday Night Funkin', điều khiển bằng pose trước camera + phím Space). Đây là nhiệm vụ CHỈ THÊM: KHÔNG thay đổi bất kỳ tính năng nào không liên quan. GIỮ NGUYÊN, không đổi hành vi của: Mimic Challenge, Meme Bird, hai theme Pixel/Navy, sidebar (chỉ thêm một mục), fullscreen, drawer "Nhận diện", "Kiểm tra hiệu năng", `?debug=1`, âm thanh hiện có, mọi key localStorage và điểm cao hiện có, kiến trúc hiệu năng hiện có (engine trong Web Worker, fallback luồng chính). Tên file/hook dưới đây có thể khác thực tế: hãy tìm theo chức năng và TÁI SỬ DỤNG những gì đã có (pose engine dùng chung, camera dùng chung, `useFullscreen`, biến CSS theme, `lib/sfx.ts`, `lib/perf.ts`, pool hạt, `MEMES`, `POSE_CONFIG`). Không dùng tên, nhân vật, nhạc hay asset của Friday Night Funkin' hoặc nhạc có bản quyền: toàn bộ hình pixel và nhạc phải tự tạo.
+
+## 1. LUẬT CHƠI
+- Đường nhịp có 3–5 LÀN (theo độ khó), mỗi làn gắn MỘT pose trong 5 pose hiện có (`poseId` 1–5 trong `MEMES`). Nốt là ô pixel mang sprite pose, màu theo `accent` của meme, chạy tới vùng receptor ở đầu đường. Mặc định cuộn từ dưới lên (như FNF), có tùy chọn cuộn xuống.
+- Phím điều khiển DUY NHẤT là Space (hoặc chạm vào đường nhịp). Hình mũi tên trên receptor chỉ để trang trí, không phải phím.
+- Một nốt chỉ được tính khi ĐỒNG THỜI: (a) Space đúng thời điểm (cửa sổ chấm theo ms, mục 4), (b) camera xác nhận người chơi đang làm ĐÚNG pose của làn đó (mục 5).
+- Không có hợp âm: tại mỗi thời điểm chỉ có một nốt cần xử lý.
+- Space đúng lúc nhưng sai pose → "WRONG MEME!": nốt bị tính là hụt (0 điểm, reset combo, trừ máu) để chống spam Space. Space khi không có nốt nào trong cửa sổ → bỏ qua, không phạt (chỉ hoạt ảnh nhấn nhẹ ở receptor).
+- Fever: combo ≥ 20 thì điểm ×2 và đổi màu hiệu ứng nhịp; kết thúc khi hụt.
+- Khác FNF thật: đổi pose cần thời gian (camera + nhận diện khoảng 150–250ms + giữ ổn định), nên chart KHÔNG được dồn nhịp khi đổi pose (mục 3).
+
+## 2. ĐỒNG HỒ NHỊP VÀ NHẠC TỰ TẠO
+- `lib/audioClock.ts`: dùng AudioContext dùng chung, tạo sau cử chỉ đầu tiên của người dùng và tôn trọng nút tắt tiếng hiện có. Bài bắt đầu ở `t0 = ctx.currentTime + 0.3`. Thời gian bài hát (ms) ánh xạ từ `performance.now()`: neo từ `ctx.getOutputTimestamp()` (fallback `currentTime` trừ `outputLatency`/`baseLatency`), đồng bộ lại mỗi ~1 giây và hiệu chỉnh mượt (không nhảy quá 2ms mỗi khung). Cung cấp `songTimeAt(perfT)` để đổi mốc thời gian phím (`event.timeStamp`) và mốc chụp khung camera sang thời gian bài hát. Trừ thêm `AUDIO_OFFSET_MS` (hiệu chuẩn của người dùng, mặc định 0, giới hạn ±300).
+- Vị trí nốt là HÀM của thời gian bài hát: `y = receptorY + (tNote - songTime) * speed`. KHÔNG cộng dồn theo dt, nên không trôi nhịp khi FPS biến động.
+- Bộ lập lịch âm thanh nhìn trước 150ms, tick 25ms, chạy từ một Worker timer inline nhỏ (fallback `setInterval`) để không bị chậm khi luồng chính bận.
+- `lib/chiptune.ts`: nhạc 8-bit bằng oscillator square/triangle + noise (kick, snare, hat, bass, arp, lead), mỗi bài có BPM, giọng, cấp hợp âm và mẫu trống riêng, sinh từ code, KHÔNG file âm thanh. Mỗi pose ứng với một nốt thang âm ngũ cung: trúng nốt thì phát nốt lead tương ứng ĐÚNG lúc nhấn (như "hát" theo pose); hụt thì lead im ngắn + âm hụt. Có 4 phách đếm nhịp (tick + chữ 3-2-1-GO) trước nốt đầu. Master gain + compressor chống vỡ tiếng; hết máu thì hiệu ứng "tape stop" ngắn.
+- Pause: `ctx.suspend()`; tiếp tục thì neo lại đồng hồ và đếm 3-2-1. Tab ẩn hoặc mất focus thì tự pause.
+
+## 3. CHART
+- JSON tính theo PHÁCH (đổi BPM không phải sửa): `{ id, title, bpm, offsetMs, difficulty: "easy"|"normal"|"hard", lanes: [poseId...], notes: [{ beat, pose, type: "tap" }] }` (`type` để dành cho nốt giữ sau này).
+- `lib/beatCharts.ts`: `generateChart(def)` dùng RNG có seed (chơi lại giống nhau) và `validateChart(chart)`. Cho phép nạp chart JSON từ máy (ô chọn file ở màn chọn bài; sai thì báo lỗi kiểu game).
+- 3 bài dựng sẵn, mỗi bài ~60–75 giây, bố cục intro thưa → verse → chorus dồn hơn → outro: "TUTORIAL BEAT" (Easy, ~90 BPM, làn [1,2,3]), "PIXEL GROOVE" (Normal, ~110 BPM, làn [1,2,3,4]), "MEME RUSH" (Hard, ~128 BPM, làn [1,2,3,4,5]).
+- QUY TẮC CHART (bắt buộc; `validateChart` tự loại hoặc chỉnh nốt vi phạm và log ra console):
+  - nốt đầu tiên sau ≥ 4 phách đếm nhịp;
+  - mọi nốt cách nhau ≥ `MIN_NOTE_GAP_MS = 220`;
+  - hai nốt KHÁC pose cách nhau ≥ `SWITCH_GAP_MS` (Easy 1100, Normal 850, Hard 650);
+  - nốt CÙNG pose được dồn (tối thiểu nửa phách nhưng ≥ MIN_NOTE_GAP_MS);
+  - mỗi làn xuất hiện nhiều lần, không để một pose chiếm cả bài.
+  Easy chủ yếu nốt trên phách; Normal thêm nửa phách cùng pose; Hard có chuỗi dồn cùng pose rồi đổi pose.
+- Thời gian từ lúc nốt hiện đến receptor `APPROACH_MS` (Easy 2200, Normal 1900, Hard 1600) để người chơi kịp nhìn và vào pose trước.
+
+## 4. CHẤM ĐIỂM, MÁU, KẾT QUẢ (`BEAT_CONFIG`, có comment tiếng Việt)
+
+| Phán định | Độ lệch Δt | Điểm | Máu | Combo | Hiển thị |
+|---|---|---|---|---|---|
+| SICK! | ≤ 45ms | +350 | +0.04 | tăng | chữ phát sáng, tia sáng ở receptor |
+| GOOD | ≤ 90ms | +200 | +0.02 | tăng | chữ xanh/vàng |
+| BAD | ≤ 135ms | +50 | −0.01 | reset | "EARLY" hoặc "LATE" kèm ms (vd `-112ms`) |
+| MISS | quá cửa sổ BAD, không có Space hợp lệ | 0 | −0.06 | reset | nốt mờ đi và rơi, tiếng hụt |
+| WRONG MEME! | đúng giờ, sai pose | 0 | −0.05 | reset | chữ đỏ, sprite pose người chơi thấy khác |
+
+- Cửa sổ nhân `TIMING_SCALE` (easy 1.25, normal 1, hard 0.9). Máu 0–1, bắt đầu 0.5; cạn máu là GAME OVER.
+- Accuracy = tổng trọng số / số nốt đã xử lý (sick 1, good 0.75, bad 0.4, miss/wrong 0). Hạng: S ≥ 95%, A ≥ 85%, B ≥ 70%, C ≥ 55%, còn lại D.
+- Thanh máu kiểu FNF nằm ngang phía dưới (kéo co giữa hai biểu tượng pixel). HUD: điểm, combo, max combo, accuracy realtime.
+- Kết quả: hạng, điểm, accuracy, max combo, số lượng từng phán định, số "wrong meme", độ lệch trung bình (ví dụ "hơi trễ +12ms"), "NEW BEST!" nảy khi phá kỷ lục; nút "CHƠI LẠI", "CHỌN BÀI KHÁC", "VỀ MENU".
+- Điểm cao theo từng (bài, độ khó) ở key riêng `meme_mimic_beat_highscores_v1` (try/catch). KHÔNG lưu khi ở chế độ thử.
+
+## 5. NHẬN DIỆN POSE TRONG GAME NHỊP
+- Mở rộng pose engine TỐI THIỂU, chỉ thêm và mặc định giữ hành vi cũ: `setOptions({ evaluate: "target" | "all" })` (mặc định "target"). Ở "all", mỗi tick tính điểm cả 5 pose (rẻ hơn nhiều so với suy luận), giữ `decidePose` với `HYST/HOLD/RELEASE`, và payload thêm `scores: {1..5: {score, face, hand|null}}`. Mọi payload (kể cả chế độ cũ) thêm `frameT` = `performance.now()` lúc CHỤP khung (luồng chính gắn nhãn trước khi gửi worker, worker gửi trả nguyên). Mimic và Bird không được đổi hành vi.
+- Vào game nhịp: `setTarget(null)`, `setOptions({ evaluate: "all", priority: "responsive" })`, hạ ngưỡng theo độ khó nếu cần (Easy −0.10); thoát game thì KHÔNG để sót mọi tùy chọn này (khôi phục như cũ, tắt camera như các game khác). KHÔNG gọi `reset()` mỗi khi đổi làn. Ở chế độ này, thứ tự hạ cấp là xen kẽ Face/Hand trước, hạ tần số sau, không xuống dưới 15 Hz.
+- `isPoseValid(result, pose)`: `result.stable === pose` hoặc (`result.bestId === pose` và `result.scores[pose].score >= threshold`).
+- CHẤM TRÌ HOÃN: khi Space xuống ở `ts = event.timeStamp`:
+  - độ lệch Δt = `songTimeAt(ts) - tNote` tính NGAY, với nốt chưa chấm gần nhất nằm trong cửa sổ BAD;
+  - pose hợp lệ nếu kết quả camera mới nhất có `frameT ≤ ts` hợp lệ, hoặc có kết quả trong [`ts - POSE_LOOKBACK_MS` (120), `ts + POSE_CONFIRM_MS` (150)] hợp lệ;
+  - nốt đang chờ xác nhận không bị tính MISS; hết hạn chờ mà không hợp lệ thì WRONG MEME;
+  - điểm và phán định theo `ts`, không theo lúc xác nhận. Receptor chớp ngay lúc nhấn; chữ phán định hiện ngay khi xác nhận (tối đa ~150ms sau).
+- CHẾ ĐỘ THỬ (không camera): phím 1–5 (hoặc chạm vào tiêu đề làn) = "giả lập đang giữ pose" đó cho đến khi đổi, kết quả giả có cùng định dạng. Ghi rõ "CHẾ ĐỘ THỬ" trên màn hình, KHÔNG lưu điểm cao. Tự bật khi không có camera hoặc engine lỗi, và có công tắc thủ công.
+- Ô camera (lật gương) + huy hiệu "ĐANG THẤY: <tên pose> (94%)": xanh khi trùng pose của nốt sắp tới, vàng khi pose khác, xám khi chưa nhận diện. Thẻ "TIẾP THEO" hiện sprite pose của nốt kế kèm đếm ngược để kịp đổi pose. Receptor của làn mà pose người chơi đang khớp sẽ sáng lên.
+
+## 6. GIAO DIỆN
+- Laptop: 3 cột: trái là nhân vật, giữa là đường nhịp, phải là ô camera (22–28% chiều rộng, 4:3) + huy hiệu pose + thẻ "TIẾP THEO". HUD trên: tên bài, BPM, độ khó, thời gian, nút PAUSE, FULLSCREEN, trạng thái model/camera. Dưới: thanh máu. Điện thoại: đường nhịp chiếm toàn bộ, camera nhỏ ở góc, không che receptor; dọc thì gợi ý xoay ngang (không chặn chơi).
+- Nhân vật pixel vẽ gốc: người chơi (đổi sang sprite pose của làn khi trúng nhịp, trở về idle sau một phách) và đối thủ "BOOM-BOT" (loa pixel nhún theo nhịp, buồn khi người chơi hụt). Hai biểu tượng ở thanh máu lấy từ hai nhân vật này.
+- Canvas: độ phân giải logic thấp nhân hệ số nguyên N, `image-rendering: pixelated`, `imageSmoothingEnabled = false`, `getContext("2d", { alpha: false })`. Vị trí nốt snap theo pixel của canvas nội bộ (`PIXEL_SNAP = "fine"`, như Meme Bird) để chuyển động mượt chứ không giật từng pixel logic. Pre-render mọi sprite vào canvas offscreen một lần; hạt/popup dùng pool cố định, không cấp phát trong vòng lặp. Popup "SICK!/GOOD/BAD/MISS" và số combo dùng transform/opacity.
+- Theme: dùng biến CSS hiện có. Pixel: viền cứng, bóng cứng, thanh máu chia ô, nền trời đêm tĩnh (không thêm hoạt ảnh nền nặng khi đang chơi). Navy Classic: gradient mềm, glow tĩnh, thanh máu mượt. Chữ Latin ngắn (SICK, GOOD, BAD, MISS, combo, điểm) dùng Press Start 2P ở Pixel; câu tiếng Việt dùng Pixelify Sans/Nunito (Pixel) hoặc Plus Jakarta Sans (Navy). Không emoji; icon bằng SVG rect. Đổi theme giữa bài không làm reset bài hay tắt camera.
+- Tôn trọng `prefers-reduced-motion`: giảm rung, flash, nhấp nháy.
+
+## 7. HIỆU NĂNG (ưu tiên số 1, như các game khác)
+- Nhận diện vẫn chạy trong worker; luồng chính chỉ vẽ canvas và HUD. Không `setState` mỗi khung hay mỗi kết quả nhận diện: lõi game đọc kết quả mới nhất từ ref, HUD DOM cập nhật tối đa 12 Hz (trừ popup và animation transform). Không layout thrash trong vòng lặp.
+- Game nhịp là loại nhạy với độ trễ: đo và hiển thị trong `?debug=1`: thời gian bài hát vs `performance.now()` (độ trôi), độ trễ nhận diện ước tính (khoảng chụp khung + `inferMs` + hold), độ lệch trung bình của phím, FPS, % khung rớt.
+- Mục tiêu (không phải cam kết): ≥ 55 fps ổn định, JS mỗi khung ≤ 4ms, không long task > 50ms sau warm-up, độ trôi đồng hồ nhạc < 5ms sau 3 phút.
+- Nếu đang ở fallback luồng chính hoặc GPU rơi về CPU: hiện thông báo ngắn kiểu game ("Chế độ này cần máy đủ mạnh, nhận diện sẽ trễ hơn") kèm gợi ý (bật tăng tốc phần cứng, đóng ứng dụng nặng, dùng Chrome/Edge mới, chế độ thử bằng phím).
+
+## 8. MÀN HÌNH, ĐIỀU HƯỚNG, CÀI ĐẶT
+- Sidebar: thêm mục thứ ba "Meme Beat" (icon pixel SVG rect), cùng cách chuyển, hộp xác nhận "Rời lượt chơi?" và animation trượt như hai game kia. Không sửa các mục khác.
+- Luồng: Title/Menu → Chọn bài + độ khó (+ nạp chart JSON) → "Kiểm tra pose" ngắn (camera + huy hiệu pose + 5 sprite để người chơi thử từng pose trước khi bắt đầu; có nút "Chơi thử không camera") → đếm nhịp → chơi → Kết quả. Pause: tiếp tục (đếm 3-2-1), chơi lại, thoát.
+- Cài đặt riêng của game này nằm ngay ở màn chọn bài (KHÔNG sửa drawer "Nhận diện" hiện có): cuộn lên/xuống, âm lượng nhạc, độ khó mặc định, rung màn hình, và "Hiệu chuẩn độ trễ âm thanh": chạy 8 phách metronome, người chơi nhấn Space theo nhịp, lấy trung vị độ lệch làm `AUDIO_OFFSET_MS`; có thanh trượt chỉnh tay ±300ms và gợi ý khi dùng tai nghe Bluetooth. Lưu ở key riêng `meme_mimic_beat_settings_v1` (try/catch).
+- Phím: Space chốt nhịp, P pause, M tắt tiếng, F fullscreen, 1–5 pose giả (chế độ thử). `:focus-visible` rõ cho mọi nút. Fullscreen tái sử dụng hook hiện có và không reset bài.
+
+## 9. LỖI, QUYỀN RIÊNG TƯ, DỌN DẸP
+- Báo lỗi kiểu game, không crash: từ chối/không có camera và engine lỗi (tự chuyển chế độ thử), AudioContext bị chặn (hiện nút "Bấm để bật âm thanh"), chart JSON sai (nêu rõ lỗi). Giữ dòng quyền riêng tư: mọi xử lý chạy trên trình duyệt, không lưu hay gửi ảnh/video.
+- Rời game/unmount: dừng nhạc và bộ lập lịch, Worker timer, vòng rAF, vòng nhận diện của game này, tắt camera (như các game khác), gỡ listener (`keydown/keyup`, `visibilitychange`, `fullscreenchange`, `resize`), khôi phục tùy chọn engine như cũ.
+
+## 10. THỨ TỰ LÀM, HỒI QUY VÀ ĐẦU RA
+Làm theo thứ tự và chỉ sang bước sau khi bước trước chạy ổn: (A) lõi nhịp: audioClock, chiptune, chart + validate, chấm điểm, render, chế độ thử bằng phím 1–5 + Space; (B) nối pose engine: mở rộng `evaluate: "all"` + `frameT`, chấm trì hoãn, camera, huy hiệu pose, thẻ TIẾP THEO; (C) kết quả, hiệu chuẩn, điểm cao, trang trí theo theme, hồi quy. Phần nào chưa làm kịp thì nói rõ, không làm dở dang.
+Cuối cùng báo ngắn gọn: các file đã thêm/đổi (nhấn mạnh chỗ sửa pose engine và sidebar, kèm lý do), cách chỉnh `BEAT_CONFIG` (cửa sổ chấm, máu, `SWITCH_GAP_MS`, `APPROACH_MS`, `POSE_LOOKBACK_MS`, `POSE_CONFIRM_MS`), cách thêm một bài mới. Xác nhận bằng cách tự kiểm tra: Mimic Challenge, Meme Bird, hai theme, fullscreen, drawer "Nhận diện", "Kiểm tra hiệu năng", `?debug=1` vẫn hoạt động y như trước; model chỉ tải một lần; không có key localStorage cũ nào bị đổi. Kèm "BÁO CÁO HIỆU NĂNG": những gì ĐO ĐƯỢC thật và những gì CHƯA đo (môi trường xem trước có thể không có camera/GPU/âm thanh thật, không khẳng định đạt fps hay đồng bộ nếu chưa đo), cùng rủi ro còn lại và cách xử lý.

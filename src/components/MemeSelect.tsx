@@ -227,16 +227,6 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
         </div>
       )}
 
-      {/* Soft PoseLandmarker Warning */}
-      {!modelState.errorCode && modelState.poseWarning && (
-        <div className="theme-subpanel p-3.5 mb-6 flex items-center gap-3 border-[var(--accent-warn)]">
-          <PixelWarningIcon size={20} />
-          <p className="font-body font-medium text-xs sm:text-sm text-[var(--text-primary)]">
-            {modelState.poseWarning}
-          </p>
-        </div>
-      )}
-
       {/* 5 Pose Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
         {MEMES.map((meme, index) => (

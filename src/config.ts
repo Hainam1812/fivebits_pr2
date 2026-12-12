@@ -1,4 +1,4 @@
-import type { MemeDifficulty, MemeItem, PoseId, PoseMode, ThemeName } from './types';
+import type { MemeDifficulty, MemeItem, PerfPriority, PoseMode, ThemeName } from './types';
 
 // Thời gian tối đa mỗi lượt chơi Mimic Challenge (giây)
 export const GAME_SECONDS = 30;
@@ -6,19 +6,14 @@ export const GAME_SECONDS = 30;
 /**
  * Cấu hình nhận diện MediaPipe + Luật + KNN (NGUỒN DUY NHẤT):
  * - THRESHOLD: Ngưỡng mặc định "x%" (0.70 = 70%), đồng bộ trực tiếp vào C.THRESHOLD của poseEngine.
- * - MODE: Chế độ nhận diện mặc định ("hybrid" | "rule" | "knn").
+ * - MODE: Chế độ nhận diện mặc định ("rule" khi chưa có dataset; có thể đổi sang "hybrid" / "knn").
  * - KNN_K: Số láng giềng KNN mặc định.
- * - USE_POSE_LANDMARKER: Bật PoseLandmarker hỗ trợ Pose 1 (hai tay sau đầu).
- * - PREDICT_INTERVAL_MS_MIMIC / BIRD: Chu kỳ chạy vòng nhận diện (ms).
  * - DATASET_URL: Đường dẫn tải dataset mặc định (đặt file trong public/pose-dataset.json).
  */
 export const POSE_CONFIG = {
   THRESHOLD: 0.70,
-  MODE: 'hybrid' as PoseMode,
+  MODE: 'rule' as PoseMode,
   KNN_K: 5,
-  USE_POSE_LANDMARKER: true,
-  PREDICT_INTERVAL_MS_MIMIC: 80,
-  PREDICT_INTERVAL_MS_BIRD: 60,
   DATASET_URL: './pose-dataset.json',
 } as const;
 
@@ -26,44 +21,148 @@ export const POSE_CONFIG = {
 export const THRESHOLD = POSE_CONFIG.THRESHOLD;
 
 /**
+ * Cấu hình hiệu năng & thích ứng thời gian thực cho MediaPipe:
+ * - DETECT_HZ_MAX: Trần tần số nhận diện tối đa (Hz). Tăng -> nhạy hơn nhưng tốn CPU/GPU hơn.
+ * - DETECT_HZ_MIN: Sàn tần số tối thiểu khi máy quá tải (Hz). Không hạ thấp hơn mức này.
+ * - BLOCK_BUDGET_MS: Ngân sách chặn luồng chính mỗi tick (ms). Vượt mức này sẽ tự bật xen kẽ Face/Hand (stagger).
+ * - GAME_FRAME_GUARD_MS: Nếu khung hình game rAF trước đó > ngưỡng (ms), bỏ qua tick AI kế tiếp để nhường game.
+ * - STAGGER: "auto" (tự bật khi vượt ngân sách), "on" (luôn xen kẽ), "off" (chạy cả 2 cùng lúc).
+ * - ADAPT_COOLDOWN_MS: Khoảng nghỉ tối thiểu giữa 2 lần tăng/hạ bậc tần số (ms) để chống dao động.
+ * - CAMERA / LOW_POWER_CAMERA: Độ phân giải & fps camera xin từ trình duyệt (tối đa 30fps).
+ */
+export const PERF_CONFIG = {
+  DETECT_HZ_MAX: 30,
+  DETECT_HZ_MIN: 12,
+  BLOCK_BUDGET_MS: 8,
+  GAME_FRAME_GUARD_MS: 20,
+  STAGGER: 'auto' as 'auto' | 'on' | 'off',
+  ADAPT_COOLDOWN_MS: 3000,
+  CAMERA: { w: 640, h: 480, fps: 30 },
+  LOW_POWER_CAMERA: { w: 480, h: 360, fps: 30 },
+  DETECT_INPUT_WIDTH: 320, // Giảm kích thước khung gửi vào MediaPipe để tăng tốc độ GPU/CPU mà giữ preview sắc nét
+  LOW_POWER_DETECT_WIDTH: 256,
+  WORKER_AI_BUDGET_MS: 28, // Ngưỡng thời gian suy luận trong Worker để bật xen kẽ Face/Hand
+  PRIORITY_DEFAULT: 'smooth' as PerfPriority,
+  PRIORITY_SMOOTH_HZ_CAP: 24,
+  PRIORITY_SMOOTH_BUDGET_MS: 5,
+} as const;
+
+/**
  * Cấu hình vật lý, phát hiện pose & sinh cột cho chế độ MEME BIRD (canvas logic 320x180).
- * Đã cân bằng cho độ trễ nhận diện MediaPipe (~150–250ms, chu kỳ 60ms + SMOOTH_ALPHA 0.5 + ân hạn 300ms):
+ * Đã cân bằng cho độ trễ nhận diện (~150–250ms: camera + suy luận + làm mượt thích ứng + hold):
  * - Muốn chim rơi chậm hơn khi chuyển giữa 2 pose: giảm GRAVITY hoặc MAX_FALL_SPEED.
- * - Muốn chim cất cánh nhạy hơn ngay khi khớp pose: tăng FLAP_THRUST hoặc tăng HOLD_MS.
+ * - Muốn chim cất cánh nhạy hơn / giữ lực nâng lâu hơn: tăng FLAP_THRUST hoặc HOLD_MS.
  * - Muốn có thêm thời gian đổi biểu cảm & tay giữa các cột: tăng PILLAR_SPACING hoặc giảm SCROLL_SPEED_START.
+ * - HOLD_ON_MS: Debounce tối thiểu (ms) để bật lực nâng, giúp chống nhiễu 1 frame tức thời.
+ * - LIFT_RAMP_UP / LIFT_RAMP_DOWN: Hệ số tăng/giảm lực nâng mượt giúp bù trễ khi Hz nhận diện hạ xuống.
  */
 export const BIRD_CONFIG = {
   LOGICAL_WIDTH: 320, // Chiều rộng logic của canvas pixel
   LOGICAL_HEIGHT: 180, // Chiều cao logic của canvas pixel
   GROUND_HEIGHT: 24, // Chiều cao mặt đất pixel ở đáy khung
   BIRD_X_RATIO: 0.25, // Vị trí ngang của chim (~25% chiều rộng khung)
-  GRAVITY: 310, // Gia tốc trọng lực kéo chim rơi xuống (px/s^2) - dịu để kịp chuyển pose (~150-250ms)
-  FLAP_THRUST: 640, // Gia tốc hướng lên khi target.passedRaw đạt / giữ Space (px/s^2)
+  GRAVITY: 290, // Gia tốc trọng lực kéo chim rơi xuống (px/s^2) - dịu để kịp chuyển pose
+  FLAP_THRUST: 640, // Gia tốc hướng lên khi đạt pose / giữ Space (px/s^2)
   MAX_RISE_SPEED: -125, // Vận tốc bay lên tối đa (px/s, âm = hướng lên)
-  MAX_FALL_SPEED: 142, // Vận tốc rơi tối đa (px/s)
-  SCROLL_SPEED_START: 64, // Tốc độ cuộn ngang ban đầu (px/s)
-  SCROLL_SPEED_MAX: 124, // Tốc độ cuộn ngang tối đa (px/s)
-  SPEED_RAMP_PER_POINT: 2.5, // Tốc độ tăng thêm sau mỗi cột vượt qua (px/s)
+  MAX_FALL_SPEED: 138, // Vận tốc rơi tối đa (px/s)
+  SCROLL_SPEED_START: 62, // Tốc độ cuộn ngang ban đầu (px/s)
+  SCROLL_SPEED_MAX: 120, // Tốc độ cuộn ngang tối đa (px/s)
+  SPEED_RAMP_PER_POINT: 2.4, // Tốc độ tăng thêm sau mỗi cột vượt qua (px/s)
   PILLAR_SPACING: 196, // Khoảng cách cơ bản giữa các cột (px) - rộng rãi cho nhịp đổi pose
   PILLAR_WIDTH: 24, // Chiều rộng thân cột (px)
   PILLAR_MIN_H: 26, // Chiều cao cột tối thiểu từ mặt đất (px)
-  PILLAR_MAX_H: 100, // Chiều cao cột tối đa để không ép bay sát trần (px)
+  PILLAR_MAX_H: 98, // Chiều cao cột tối đa để không ép bay sát trần (px)
   LIVES: 3, // Số mạng (trái tim pixel) mỗi lượt chơi
   INVINCIBLE_MS: 1200, // Thời gian bất tử nhấp nháy sau khi va chạm (ms)
   BOUNCE_RESTITUTION: 0.45, // Hệ số nảy lại khi chim chạm đất (0..1)
-  PREDICT_INTERVAL_MS_BIRD: POSE_CONFIG.PREDICT_INTERVAL_MS_BIRD, // Chu kỳ chạy poseEngine.start() trong Meme Bird (ms)
-  HOLD_MS: 240, // Thời gian giữ trạng thái bay lên thêm sau khi target.passedRaw = true (ms)
-  BIRD_HOLD_FRAMES: 2, // Ghi đè C.HOLD theo từng pose trong Bird (nhỏ hơn Mimic để phản hồi nhanh)
+  HOLD_MS: 260, // Thời gian giữ trạng thái bay lên thêm sau khi target.passedRaw = true (ms)
+  HOLD_ON_MS: 70, // Debounce bật lực nâng trong Bird (ms)
+  BIRD_HOLD_MS_OVERRIDE: 66, // Thời gian giữ ổn định theo pose trong Bird (≈ 2 frame ở 30Hz)
   GRACE_PERIOD_MS: 300, // Khoảng ân hạn sau khi đổi meme ở cột vừa qua (ms)
+  LIFT_RAMP_UP: 11.5, // Độ mượt tăng dần lực nâng (bù trễ khi đổi trạng thái)
+  LIFT_RAMP_DOWN: 10.0, // Độ mượt hạ dần lực nâng (không đổi hướng cứng ngắc)
 } as const;
 
-export const BIRD_HOLD_FRAMES_MAP: Record<PoseId, number> = {
-  1: BIRD_CONFIG.BIRD_HOLD_FRAMES,
-  2: BIRD_CONFIG.BIRD_HOLD_FRAMES,
-  3: BIRD_CONFIG.BIRD_HOLD_FRAMES,
-  4: BIRD_CONFIG.BIRD_HOLD_FRAMES,
-  5: BIRD_CONFIG.BIRD_HOLD_FRAMES,
-};
+/**
+ * Cấu hình luật chơi, cửa sổ chấm, máu, chart và nhận diện pose cho chế độ MEME BEAT.
+ * - SICK_MS / GOOD_MS / BAD_MS: Độ lệch tối đa (ms) cho từng mức phán định trước khi nhân TIMING_SCALE.
+ * - TIMING_SCALE: Hệ số nới/siết cửa sổ chấm theo độ khó (easy rộng hơn, hard chặt hơn).
+ * - HEALTH_START / HEALTH_DELTA: Máu khởi đầu (0..1) và mức cộng/trừ máu mỗi phán định.
+ * - FEVER_COMBO: Số combo liên tiếp để bật Fever (nhân đôi điểm).
+ * - MIN_NOTE_GAP_MS: Khoảng cách tối thiểu giữa hai nốt bất kỳ (ms).
+ * - SWITCH_GAP_MS: Khoảng cách tối thiểu khi đổi sang pose khác (ms), đủ thời gian camera nhận diện pose mới.
+ * - APPROACH_MS: Thời gian nốt chạy từ mép đường nhịp đến receptor (ms).
+ * - POSE_LOOKBACK_MS / POSE_CONFIRM_MS: Cửa sổ chấm trì hoãn (ms trước và sau khi bấm Space) để chờ kết quả camera.
+ */
+export const BEAT_CONFIG = {
+  // Cửa sổ chấm thời điểm gốc (ms)
+  SICK_MS: 45,
+  GOOD_MS: 90,
+  BAD_MS: 135,
+  TIMING_SCALE: {
+    easy: 1.25,
+    normal: 1.0,
+    hard: 0.9,
+  },
+  // Điểm & trọng số Accuracy
+  SCORE: {
+    sick: 350,
+    good: 200,
+    bad: 50,
+    miss: 0,
+    wrong: 0,
+  },
+  ACC_WEIGHT: {
+    sick: 1.0,
+    good: 0.75,
+    bad: 0.4,
+    miss: 0,
+    wrong: 0,
+  },
+  FEVER_COMBO: 20, // Đạt >= 20 combo -> điểm x2 & hiệu ứng Fever
+  // Máu kéo co kiểu FNF (0..1)
+  HEALTH_START: 0.5,
+  HEALTH_DELTA: {
+    sick: 0.04,
+    good: 0.02,
+    bad: -0.01,
+    miss: -0.06,
+    wrong: -0.05,
+  },
+  // Ngưỡng xếp hạng Accuracy (%)
+  RANK_THRESHOLDS: {
+    S: 95,
+    A: 85,
+    B: 70,
+    C: 55,
+  },
+  // Quy tắc sinh & kiểm tra chart
+  COUNTDOWN_BEATS: 4, // Ít nhất 4 phách đếm nhịp trước nốt đầu tiên
+  MIN_NOTE_GAP_MS: 220, // Mọi nốt cách nhau tối thiểu 220ms
+  SWITCH_GAP_MS: {
+    easy: 1100,
+    normal: 850,
+    hard: 650,
+  },
+  APPROACH_MS: {
+    easy: 2200,
+    normal: 1900,
+    hard: 1600,
+  },
+  // Nhận diện pose & chấm trì hoãn trong game nhịp
+  POSE_LOOKBACK_MS: 120, // Chấp nhận kết quả camera trong 120ms trước lúc nhấn Space
+  POSE_CONFIRM_MS: 150, // Chờ tối đa 150ms sau lúc nhấn Space để xác nhận pose
+  EASY_THRESHOLD_OFFSET: -0.10, // Hạ ngưỡng ở Easy để dễ làm quen
+  RHYTHM_MIN_HZ: 15, // Sàn tần số nhận diện tối thiểu trong Meme Beat (Hz)
+  // Canvas logic & hiệu chuẩn âm thanh
+  TRACK_LOGICAL_WIDTH: 220, // Chiều rộng logic canvas đường nhịp
+  TRACK_LOGICAL_HEIGHT: 300, // Chiều cao logic canvas đường nhịp
+  CANVAS_SCALE: 2, // Hệ số nhân nguyên nội bộ -> 440x600 để PIXEL_SNAP="fine" mượt
+  PIXEL_SNAP: 'fine' as const,
+  AUDIO_OFFSET_MIN: -300,
+  AUDIO_OFFSET_MAX: 300,
+  CALIBRATION_BEATS: 8,
+} as const;
 
 // Bảng màu accent mặc định cho từng meme theo 2 theme (dùng xoay vòng nếu thiếu)
 export const PIXEL_ACCENT_PALETTE = [
@@ -148,24 +247,24 @@ function renderPixelSvg(grid: string[], palette: Record<string, string>): string
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-// Pose 1: Ngạc nhiên (mắt mở to, miệng chữ O) + 2 tay đặt sau đầu
+// Pose 1: Ngạc nhiên (chỉ mặt: nhướn mày, mắt mở to, miệng chữ O — KHÔNG có tay)
 const pose1Svg = renderPixelSvg(
   [
     '................',
-    '.BBB........BBB.',
-    'BYYB.BBBBBB.BYYB',
-    'BYYBBYYYYYYBBYYB',
-    'BYYBYYYYYYYYBYYB',
-    '.BBBYWWYYWWYBBB.',
-    '..BBYWKYYKWYBB..',
-    '...BYYYYYYYYB...',
-    '...BYYYBBYYYB...',
-    '...BYYBRRBYYB...',
-    '...BYYBRRBYYB...',
-    '....BYYBBYYB....',
-    '....CBBBBBBC....',
-    '...CCYYYYYYCC...',
-    '...CCCCCCCCCC...',
+    '....BBBBBBBB....',
+    '..BBYYYYYYYYBB..',
+    '.BYYBBYYYYBBYYB.',
+    '.BYYYYYYYYYYYYB.',
+    '.BYYWWWYYWWWYYB.',
+    '.BYYWKWYYWKWYYB.',
+    '.BYYWWWYYWWWYYB.',
+    '.BYYYYYYYYYYYYB.',
+    '.BYYYYBBBBYYYYB.',
+    '..BYYBRRRRBYYB..',
+    '..BYYBRRRRBYYB..',
+    '...BYYBBBBYYB...',
+    '....BYYYYYYB....',
+    '.....BBBBBB.....',
     '................',
   ],
   {
@@ -174,7 +273,6 @@ const pose1Svg = renderPixelSvg(
     W: '#F3EFE6',
     K: '#0C1020',
     R: '#FF8C6B',
-    C: '#34D3A0',
   }
 );
 
@@ -295,18 +393,18 @@ const pose5Svg = renderPixelSvg(
 /**
  * Danh sách 5 Pose chuẩn cho MediaPipe (poseId: 1..5).
  * Cách thay ảnh pixel mặc định bằng ảnh meme thật:
- * - Đặt ảnh thật vào thư mục `public/` (ví dụ `public/memes/pose1.png`) rồi đổi `image: '/memes/pose1.png'`,
+ * - Đặt ảnh thật vào thư mục `public/` (ví dụ `public/memes/pose1.png`) rồi đổi `image: './memes/pose1.png'`,
  *   HOẶC truyền trực tiếp chuỗi base64 Data URL (`data:image/png;base64,...`).
  */
 export const MEMES: MemeItem[] = [
   {
     poseId: 1,
     id: 'pose1',
-    label: 'NGẠC NHIÊN + 2 TAY SAU ĐẦU',
-    hint: 'Mở to mắt, há miệng, đặt cả hai tay sau đầu',
+    label: 'NGẠC NHIÊN',
+    hint: 'Nhướn mày, mở to mắt, há miệng',
     image: pose1Svg,
     accent: PIXEL_ACCENT_PALETTE[0],
-    difficulty: 'Hard',
+    difficulty: 'Easy',
   },
   {
     poseId: 2,

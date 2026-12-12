@@ -82,6 +82,7 @@ export function useBirdGameLoop({
     prevBirdX: BIRD_CONFIG.LOGICAL_WIDTH * BIRD_CONFIG.BIRD_X_RATIO,
     prevBirdY: (BIRD_CONFIG.LOGICAL_HEIGHT - BIRD_CONFIG.GROUND_HEIGHT) * 0.5,
     vy: 0,
+    liftBlend: 0,
     angleDeg: 0,
     prevAngleDeg: 0,
     scaleX: 1,
@@ -167,6 +168,7 @@ export function useBirdGameLoop({
     s.prevBirdX = s.birdX;
     s.prevBirdY = s.birdY;
     s.vy = 0;
+    s.liftBlend = 0;
     s.angleDeg = 0;
     s.prevAngleDeg = 0;
     s.scaleX = 1;
@@ -421,11 +423,21 @@ export function useBirdGameLoop({
       const justReleased = !isHolding && prevHoldingRef.current;
       prevHoldingRef.current = isHolding;
 
+      // Làm mượt chuyển tiếp lực nâng / rơi (LIFT_RAMP_UP / LIFT_RAMP_DOWN) để chim không giật cục
       if (isHolding) {
-        s.vy = Math.max(
-          BIRD_CONFIG.MAX_RISE_SPEED,
-          s.vy - BIRD_CONFIG.FLAP_THRUST * dt
-        );
+        s.liftBlend = Math.min(1, s.liftBlend + BIRD_CONFIG.LIFT_RAMP_UP * dt);
+      } else {
+        s.liftBlend = Math.max(0, s.liftBlend - BIRD_CONFIG.LIFT_RAMP_DOWN * dt);
+      }
+      const netAccel =
+        BIRD_CONFIG.GRAVITY -
+        (BIRD_CONFIG.GRAVITY + BIRD_CONFIG.FLAP_THRUST) * s.liftBlend;
+      s.vy = Math.max(
+        BIRD_CONFIG.MAX_RISE_SPEED,
+        Math.min(BIRD_CONFIG.MAX_FALL_SPEED, s.vy + netAccel * dt)
+      );
+
+      if (isHolding) {
         s.wingTimer += dt;
         if (s.wingTimer >= 0.085) {
           s.wingTimer = 0;
@@ -439,10 +451,6 @@ export function useBirdGameLoop({
         }
         s.angleDeg += (-22 - s.angleDeg) * Math.min(1, 10 * dt);
       } else {
-        s.vy = Math.min(
-          BIRD_CONFIG.MAX_FALL_SPEED,
-          s.vy + BIRD_CONFIG.GRAVITY * dt
-        );
         s.wingFrame = 3; // Cánh cụp
 
         if (justReleased && !reducedMotionRef.current) {

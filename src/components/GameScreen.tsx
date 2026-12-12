@@ -30,7 +30,7 @@ const DIFFICULTY_PILL_CLASSES: Record<MemeDifficulty, string> = {
   Hard: 'bg-[#FF4D4D]/15 text-[#FF4D4D] border-[#FF4D4D]/50',
 };
 
-const HUD_THROTTLE_MS = 66; // <= ~15fps
+const HUD_THROTTLE_MS = 84; // <= 12Hz
 
 interface GameScreenProps {
   meme: MemeItem;
@@ -43,15 +43,17 @@ interface GameScreenProps {
 interface HudValues {
   score: number;
   face: number;
-  hand: number;
+  hand: number | null;
   faceThr: number;
   handThr: number;
   faceOk: boolean;
   handOk: boolean;
+  needsHand: boolean;
   hasFace: boolean;
   handCount: number;
   streak: number;
   holdNeeded: number;
+  degradedReason: string | null;
 }
 
 export const GameScreen: React.FC<GameScreenProps> = ({
@@ -67,22 +69,26 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [cameraError, setCameraError] = useState<CameraErrorCode>(null);
   const [cameraErrorMsg, setCameraErrorMsg] = useState<string | null>(null);
 
-  const initialFaceThr = thrOf(PD[meme.poseId].face);
-  const initialHandThr = thrOf(PD[meme.poseId].hand);
+  const poseDef = PD[meme.poseId];
+  const initialNeedsHand = poseDef.hand !== null;
+  const initialFaceThr = thrOf(poseDef.face);
+  const initialHandThr = poseDef.hand ? thrOf(poseDef.hand) : POSE_CONFIG.THRESHOLD;
   const initialHold = poseEngine.getHoldFrames(meme.poseId);
 
   const [hud, setHud] = useState<HudValues>({
     score: 0,
     face: 0,
-    hand: 0,
+    hand: initialNeedsHand ? 0 : null,
     faceThr: initialFaceThr,
     handThr: initialHandThr,
     faceOk: false,
-    handOk: false,
+    handOk: !initialNeedsHand,
+    needsHand: initialNeedsHand,
     hasFace: false,
     handCount: 0,
     streak: 0,
     holdNeeded: initialHold,
+    degradedReason: null,
   });
 
   const [debugSnap, setDebugSnap] = useState<PoseEngineSnapshot | null>(null);
@@ -239,7 +245,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
   }, [cameraReady, attachStreamToVideo, modelState.isLoading]);
 
-  // 2. Sau khi hết 3-2-1-GO! -> gọi setTarget(poseId) + reset() + start({ intervalMs: 80 })
+  // 2. Sau khi hết 3-2-1-GO! -> gọi setTarget(poseId) + reset() + start()
   useEffect(() => {
     if (!isPlayingTimer || !cameraReady || roundEndedRef.current) {
       return;
@@ -252,7 +258,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     lastHudSyncRef.current = 0;
     latestSnapRef.current = null;
 
-    poseEngine.setOptions({ holdFrames: null });
+    poseEngine.setOptions({
+      holdMsOverride: null,
+      targetOnly: !debugModeRef.current,
+    });
     poseEngine.setTarget(meme.poseId);
     poseEngine.reset();
 
@@ -288,10 +297,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           handThr: snap.target.handThr,
           faceOk: snap.target.faceOk,
           handOk: snap.target.handOk,
+          needsHand: snap.target.needsHand,
           hasFace: snap.hasFace,
           handCount: snap.handCount,
           streak: snap.streak,
           holdNeeded: snap.holdNeeded,
+          degradedReason: snap.perf.degraded ? snap.perf.degradedReason : null,
         });
         if (debugModeRef.current) {
           setDebugSnap(snap);
@@ -306,7 +317,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         return;
       }
 
-      // Throttle HUD setState <= ~15fps
+      // Throttle HUD setState <= 12Hz
       const now = performance.now();
       if (now - lastHudSyncRef.current >= HUD_THROTTLE_MS) {
         lastHudSyncRef.current = now;
@@ -318,10 +329,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           handThr: snap.target.handThr,
           faceOk: snap.target.faceOk,
           handOk: snap.target.handOk,
+          needsHand: snap.target.needsHand,
           hasFace: snap.hasFace,
           handCount: snap.handCount,
           streak: snap.streak,
           holdNeeded: snap.holdNeeded,
+          degradedReason: snap.perf.degraded ? snap.perf.degradedReason : null,
         });
         if (debugModeRef.current) {
           setDebugSnap(snap);
@@ -329,16 +342,29 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
     });
 
-    poseEngine.start({ intervalMs: POSE_CONFIG.PREDICT_INTERVAL_MS_MIMIC });
+    const handleVisibility = () => {
+      if (document.hidden) {
+        poseEngine.stop();
+      } else if (isPlayingTimerRef.current && !roundEndedRef.current) {
+        poseEngine.start();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    poseEngine.start();
 
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
       unsubscribe();
       poseEngine.stop();
+      poseEngine.setOptions({ holdMsOverride: null, targetOnly: true });
       poseEngine.setTarget(null);
     };
   }, [isPlayingTimer, cameraReady, meme.id, meme.poseId, stopDetection]);
 
   const handleReplay = () => {
+    const def = PD[meme.poseId];
+    const needsHand = def.hand !== null;
     roundEndedRef.current = false;
     maxProbRef.current = 0;
     currentProbRef.current = 0;
@@ -348,15 +374,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setHud({
       score: 0,
       face: 0,
-      hand: 0,
-      faceThr: thrOf(PD[meme.poseId].face),
-      handThr: thrOf(PD[meme.poseId].hand),
+      hand: needsHand ? 0 : null,
+      faceThr: thrOf(def.face),
+      handThr: def.hand ? thrOf(def.hand) : modelState.settings.threshold,
       faceOk: false,
-      handOk: false,
+      handOk: !needsHand,
+      needsHand,
       hasFace: false,
       handCount: 0,
       streak: 0,
       holdNeeded: poseEngine.getHoldFrames(meme.poseId),
+      degradedReason: null,
     });
     stopTimer();
     stopDetection();
@@ -397,6 +425,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
     if (!hud.hasFace) {
       return { text: 'Chưa thấy khuôn mặt — đưa mặt vào giữa camera', tone: 'warn' };
+    }
+    if (!hud.needsHand) {
+      if (hud.faceOk) {
+        return { text: 'Biểu cảm đã đạt! Giữ nguyên tư thế!', tone: 'good' };
+      }
+      return { text: `Mục tiêu: ${meme.hint}`, tone: 'neutral' };
     }
     if (hud.handCount === 0 && !hud.handOk) {
       return { text: 'Chưa thấy tay — giơ tay vào khung camera', tone: 'warn' };
@@ -470,11 +504,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </div>
       )}
 
-      {/* Soft PoseLandmarker warning */}
-      {!modelState.isLoading && !modelState.errorCode && modelState.poseWarning && (
-        <div className="theme-subpanel p-3 mb-4 flex items-center gap-2.5 text-xs sm:text-sm font-body text-[var(--text-primary)]">
+      {/* Degraded performance notice */}
+      {!modelState.isLoading && !modelState.errorCode && hud.degradedReason && (
+        <div className="theme-subpanel p-3 mb-4 flex items-center gap-2.5 text-xs sm:text-sm font-body text-[var(--accent-warn)]">
           <PixelWarningIcon size={18} />
-          <span>{modelState.poseWarning}</span>
+          <span>{hud.degradedReason}</span>
         </div>
       )}
 
@@ -702,41 +736,32 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             <div className="theme-panel p-4 pt-6 flex flex-col gap-4">
               <PixelBar value={hud.score} threshold={activeThreshold} />
 
-              {/* Sub-bars MẶT & TAY */}
+              {/* Sub-bars MẶT & TAY (Pose 1 chỉ cần biểu cảm, ẩn thanh TAY) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                {[
-                  {
-                    title: 'MẶT',
-                    val: hud.face,
-                    thr: hud.faceThr,
-                    ok: hud.faceOk,
-                  },
-                  {
-                    title: 'TAY',
-                    val: hud.hand,
-                    thr: hud.handThr,
-                    ok: hud.handOk,
-                  },
-                ].map((sub) => {
-                  const pct = Math.max(0, Math.min(100, sub.val * 100));
-                  const thrPct = Math.round(
-                    Math.max(0, Math.min(100, sub.thr * 100))
-                  );
+                {(() => {
+                  const faceRatio = Math.max(0, Math.min(1, hud.face));
+                  const facePct = Math.round(faceRatio * 100);
+                  const faceThrPct = Math.round(Math.max(0, Math.min(100, hud.faceThr * 100)));
                   return (
-                    <div key={sub.title} className="theme-subpanel p-2.5 flex flex-col gap-1.5">
+                    <div
+                      className={[
+                        'theme-subpanel p-2.5 flex flex-col gap-1.5',
+                        hud.needsHand ? '' : 'sm:col-span-2',
+                      ].join(' ')}
+                    >
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-body font-bold text-[var(--text-primary)]">
-                          {sub.title}
+                          MẶT
                         </span>
                         <span
                           className={[
                             'font-numeric text-[11px]',
-                            sub.ok
+                            hud.faceOk
                               ? 'text-[var(--accent-success)]'
                               : 'text-[var(--accent-info)]',
                           ].join(' ')}
                         >
-                          {Math.round(pct)}% / {thrPct}%
+                          {facePct}% / {faceThrPct}%
                         </span>
                       </div>
                       <div
@@ -749,12 +774,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       >
                         <div className="w-full h-full overflow-hidden rounded-[inherit]">
                           <div
-                            className="h-full transition-[width] duration-100"
+                            className="w-full h-full origin-left transition-transform duration-100"
                             style={{
-                              width: `${pct}%`,
-                              backgroundColor: sub.ok
+                              transform: `scaleX(${faceRatio})`,
+                              backgroundColor: hud.faceOk
                                 ? '#34D3A0'
-                                : pct >= thrPct * 0.65
+                                : facePct >= faceThrPct * 0.65
                                   ? '#E8C27A'
                                   : '#62B6F7',
                             }}
@@ -763,12 +788,69 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         <div
                           aria-hidden="true"
                           className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[#E8C27A] pointer-events-none"
-                          style={{ left: `${thrPct}%` }}
+                          style={{ left: `${faceThrPct}%` }}
+                        />
+                      </div>
+                      {!hud.needsHand && (
+                        <span className="font-body font-semibold text-xs text-[var(--accent-info)]">
+                          Chỉ cần biểu cảm
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {hud.needsHand && (() => {
+                  const handRatio = Math.max(0, Math.min(1, hud.hand ?? 0));
+                  const handPct = Math.round(handRatio * 100);
+                  const handThrPct = Math.round(Math.max(0, Math.min(100, hud.handThr * 100)));
+                  return (
+                    <div className="theme-subpanel p-2.5 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-body font-bold text-[var(--text-primary)]">
+                          TAY
+                        </span>
+                        <span
+                          className={[
+                            'font-numeric text-[11px]',
+                            hud.handOk
+                              ? 'text-[var(--accent-success)]'
+                              : 'text-[var(--accent-info)]',
+                          ].join(' ')}
+                        >
+                          {handPct}% / {handThrPct}%
+                        </span>
+                      </div>
+                      <div
+                        className={[
+                          'relative h-2.5 w-full overflow-visible',
+                          theme === 'pixel'
+                            ? 'bg-[#0C1020] border-2 border-[#070A15] rounded-[4px]'
+                            : 'bg-[#0B1126] border border-[rgba(148,163,255,0.22)] rounded-full',
+                        ].join(' ')}
+                      >
+                        <div className="w-full h-full overflow-hidden rounded-[inherit]">
+                          <div
+                            className="w-full h-full origin-left transition-transform duration-100"
+                            style={{
+                              transform: `scaleX(${handRatio})`,
+                              backgroundColor: hud.handOk
+                                ? '#34D3A0'
+                                : handPct >= handThrPct * 0.65
+                                  ? '#E8C27A'
+                                  : '#62B6F7',
+                            }}
+                          />
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[#E8C27A] pointer-events-none"
+                          style={{ left: `${handThrPct}%` }}
                         />
                       </div>
                     </div>
                   );
-                })}
+                })()}
               </div>
 
               {/* Dòng gợi ý động tiếng Việt */}
@@ -798,7 +880,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 targetPoseId={meme.poseId}
                 targetLabel={meme.label}
                 delegateUsed={modelState.delegateUsed}
-                poseAvailable={modelState.poseAvailable}
               />
             )}
           </div>

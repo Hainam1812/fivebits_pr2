@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import {
-  BIRD_CONFIG,
-  BIRD_HOLD_FRAMES_MAP,
-  POSE_CONFIG,
-} from '../config';
+import { BIRD_CONFIG, POSE_CONFIG } from '../config';
 import { PD, poseEngine, thrOf } from '../lib/poseEngine';
 import type {
   BirdGamePhase,
@@ -25,7 +21,19 @@ interface UsePoseControlOptions {
   onFlapChange?: (flapping: boolean) => void;
 }
 
-const HUD_THROTTLE_MS = 66; // <= ~15fps
+const HUD_THROTTLE_MS = 84; // <= 12Hz để tránh ép React render mỗi frame
+
+interface BirdHudState {
+  similarity: number;
+  faceScore: number;
+  handScore: number | null;
+  faceThr: number;
+  handThr: number;
+  faceOk: boolean;
+  handOk: boolean;
+  needsHand: boolean;
+  degradedReason: string | null;
+}
 
 const EMPTY_DEBUG: PoseDebugStats = {
   snapshot: null,
@@ -34,6 +42,21 @@ const EMPTY_DEBUG: PoseDebugStats = {
   inGracePeriod: false,
   predictMs: 0,
 };
+
+function getInitialHud(poseId: PoseId): BirdHudState {
+  const def = PD[poseId];
+  return {
+    similarity: 0,
+    faceScore: 0,
+    handScore: def.hand ? 0 : null,
+    faceThr: thrOf(def.face),
+    handThr: def.hand ? thrOf(def.hand) : POSE_CONFIG.THRESHOLD,
+    faceOk: false,
+    handOk: def.hand === null,
+    needsHand: def.hand !== null,
+    degradedReason: null,
+  };
+}
 
 export function usePoseControl({
   enabled,
@@ -50,13 +73,7 @@ export function usePoseControl({
   const [cameraErrorMsg, setCameraErrorMsg] = useState<string | null>(null);
   const [cameraRetryKey, setCameraRetryKey] = useState(0);
 
-  const [similarity, setSimilarity] = useState(0);
-  const [faceScore, setFaceScore] = useState(0);
-  const [handScore, setHandScore] = useState(0);
-  const [faceThr, setFaceThr] = useState(() => thrOf(PD[targetPoseId].face));
-  const [handThr, setHandThr] = useState(() => thrOf(PD[targetPoseId].hand));
-  const [faceOk, setFaceOk] = useState(false);
-  const [handOk, setHandOk] = useState(false);
+  const [hud, setHud] = useState<BirdHudState>(() => getInitialHud(targetPoseId));
   const [isFlapping, setIsFlapping] = useState(false);
   const [inGracePeriod, setInGracePeriod] = useState(false);
   const [debugStats, setDebugStats] = useState<PoseDebugStats>(EMPTY_DEBUG);
@@ -64,6 +81,7 @@ export function usePoseControl({
   const holdTimeoutRef = useRef<number | null>(null);
   const graceTimeoutRef = useRef<number | null>(null);
   const holdUntilRef = useRef(0);
+  const passedSinceRef = useRef(0);
   const graceUntilRef = useRef(0);
   const latestSnapRef = useRef<PoseEngineSnapshot | null>(null);
   const lastHudSyncRef = useRef(0);
@@ -105,6 +123,7 @@ export function usePoseControl({
     (withGracePeriod: boolean, overridePoseId?: PoseId) => {
       clearTimers();
       holdUntilRef.current = 0;
+      passedSinceRef.current = 0;
       lastHudSyncRef.current = 0;
       notifyFlap(false);
 
@@ -112,13 +131,7 @@ export function usePoseControl({
       poseEngine.setTarget(activeId);
       poseEngine.reset();
 
-      setSimilarity(0);
-      setFaceScore(0);
-      setHandScore(0);
-      setFaceThr(thrOf(PD[activeId].face));
-      setHandThr(thrOf(PD[activeId].hand));
-      setFaceOk(false);
-      setHandOk(false);
+      setHud(getInitialHud(activeId));
 
       if (withGracePeriod) {
         graceUntilRef.current = performance.now() + BIRD_CONFIG.GRACE_PERIOD_MS;
@@ -226,7 +239,7 @@ export function usePoseControl({
     return () => {
       cancelled = true;
       poseEngine.stop();
-      poseEngine.setOptions({ holdFrames: null });
+      poseEngine.setOptions({ holdMsOverride: null, targetOnly: true });
       poseEngine.setTarget(null);
       poseEngine.setSkeletonCanvas(null);
       poseEngine.releaseCamera();
@@ -253,8 +266,13 @@ export function usePoseControl({
 
   // Đồng bộ vạch ngưỡng khi người dùng chỉnh trong Cài đặt
   useEffect(() => {
-    setFaceThr(thrOf(PD[targetPoseId].face));
-    setHandThr(thrOf(PD[targetPoseId].hand));
+    const def = PD[targetPoseId];
+    setHud((prev) => ({
+      ...prev,
+      faceThr: thrOf(def.face),
+      handThr: def.hand ? thrOf(def.hand) : modelState.settings.threshold,
+      needsHand: def.hand !== null,
+    }));
   }, [targetPoseId, modelState.settings.threshold]);
 
   // 2. Vòng nhận diện tách khỏi vòng vẽ canvas Bird; chỉ chạy khi PLAYING & tab đang hiển thị
@@ -265,7 +283,10 @@ export function usePoseControl({
       return;
     }
 
-    poseEngine.setOptions({ holdFrames: BIRD_HOLD_FRAMES_MAP });
+    poseEngine.setOptions({
+      holdMsOverride: BIRD_CONFIG.BIRD_HOLD_MS_OVERRIDE,
+      targetOnly: !debugModeRef.current,
+    });
     resetPoseTracking(false, targetPoseIdRef.current);
 
     const unsubscribe = poseEngine.subscribe((snap) => {
@@ -275,46 +296,62 @@ export function usePoseControl({
       const now = performance.now();
       if (now < graceUntilRef.current) {
         holdUntilRef.current = 0;
+        passedSinceRef.current = 0;
         notifyFlap(false);
         return;
       }
 
-      // Không làm mượt EMA lần thứ 2; dùng trực tiếp target.passedRaw + giữ HOLD_MS
+      // Debounce HOLD_ON_MS (70ms) + giữ HOLD_MS (tăng nhẹ nếu detectHz < 20Hz)
       const passedRaw = snap.target.passedRaw;
+      let debouncedPassed = false;
       if (passedRaw) {
-        holdUntilRef.current = now + BIRD_CONFIG.HOLD_MS;
-        if (holdTimeoutRef.current !== null) {
-          window.clearTimeout(holdTimeoutRef.current);
+        if (passedSinceRef.current === 0) {
+          passedSinceRef.current = now;
         }
-        holdTimeoutRef.current = window.setTimeout(() => {
-          holdTimeoutRef.current = null;
-          if (performance.now() >= holdUntilRef.current) {
-            notifyFlap(false);
-            if (debugModeRef.current) {
-              setDebugStats((prev) => ({
-                ...prev,
-                holdingLift: false,
-                passedRaw: false,
-              }));
-            }
+        if (now - passedSinceRef.current >= BIRD_CONFIG.HOLD_ON_MS) {
+          debouncedPassed = true;
+          const adaptiveHoldMs =
+            BIRD_CONFIG.HOLD_MS + (snap.perf.detectHz < 20 ? 90 : 0);
+          holdUntilRef.current = now + adaptiveHoldMs;
+          if (holdTimeoutRef.current !== null) {
+            window.clearTimeout(holdTimeoutRef.current);
           }
-        }, BIRD_CONFIG.HOLD_MS + 8);
+          holdTimeoutRef.current = window.setTimeout(() => {
+            holdTimeoutRef.current = null;
+            if (performance.now() >= holdUntilRef.current) {
+              notifyFlap(false);
+              if (debugModeRef.current) {
+                setDebugStats((prev) => ({
+                  ...prev,
+                  holdingLift: false,
+                  passedRaw: false,
+                }));
+              }
+            }
+          }, adaptiveHoldMs + 8);
+        }
+      } else {
+        passedSinceRef.current = 0;
       }
 
       const holdingLift = now < holdUntilRef.current;
-      const flappingNow = passedRaw || holdingLift;
+      const flappingNow = debouncedPassed || holdingLift;
       notifyFlap(flappingNow);
 
-      // Throttle HUD setState <= ~15fps
+      // Throttle HUD setState <= 12Hz (1 object duy nhất)
       if (now - lastHudSyncRef.current >= HUD_THROTTLE_MS) {
         lastHudSyncRef.current = now;
-        setSimilarity(snap.target.score);
-        setFaceScore(snap.target.face);
-        setHandScore(snap.target.hand);
-        setFaceThr(snap.target.faceThr);
-        setHandThr(snap.target.handThr);
-        setFaceOk(snap.target.faceOk);
-        setHandOk(snap.target.handOk);
+        setHud({
+          similarity: snap.target.score,
+          faceScore: snap.target.face,
+          handScore: snap.target.hand,
+          faceThr: snap.target.faceThr,
+          handThr: snap.target.handThr,
+          faceOk: snap.target.faceOk,
+          handOk: snap.target.handOk,
+          needsHand: snap.target.needsHand,
+          degradedReason: snap.perf.degraded ? snap.perf.degradedReason : null,
+        });
         if (debugModeRef.current && now - lastDebugSyncRef.current >= 200) {
           lastDebugSyncRef.current = now;
           setDebugStats({
@@ -322,7 +359,7 @@ export function usePoseControl({
             passedRaw,
             holdingLift,
             inGracePeriod: false,
-            predictMs: snap.inferMs,
+            predictMs: Math.round((snap.perf.faceMs + snap.perf.handMs) * 10) / 10,
           });
         }
       }
@@ -336,16 +373,13 @@ export function usePoseControl({
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
-    poseEngine.start({
-      intervalMs: POSE_CONFIG.PREDICT_INTERVAL_MS_BIRD,
-      timeSlice: true,
-    });
+    poseEngine.start();
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
       unsubscribe();
       poseEngine.stop();
-      poseEngine.setOptions({ holdFrames: null });
+      poseEngine.setOptions({ holdMsOverride: null, targetOnly: true });
       poseEngine.setTarget(null);
       clearTimers();
     };
@@ -367,13 +401,15 @@ export function usePoseControl({
     cameraReady,
     cameraError,
     cameraErrorMsg,
-    similarity,
-    faceScore,
-    handScore,
-    faceThr,
-    handThr,
-    faceOk,
-    handOk,
+    similarity: hud.similarity,
+    faceScore: hud.faceScore,
+    handScore: hud.handScore,
+    faceThr: hud.faceThr,
+    handThr: hud.handThr,
+    faceOk: hud.faceOk,
+    handOk: hud.handOk,
+    needsHand: hud.needsHand,
+    degradedReason: hud.degradedReason,
     isFlapping,
     inGracePeriod,
     debugStats,

@@ -31,7 +31,8 @@ export function computeMaxSafeHeightDelta(
   const travelSeconds = spacing / safeSpeed;
   const poseLagSeconds =
     (BIRD_CONFIG.GRACE_PERIOD_MS +
-      BIRD_CONFIG.PREDICT_INTERVAL_MS_BIRD * BIRD_CONFIG.BIRD_HOLD_FRAMES) /
+      BIRD_CONFIG.HOLD_ON_MS +
+      BIRD_CONFIG.BIRD_HOLD_MS_OVERRIDE) /
     1000;
   const effectiveFlightSeconds = Math.max(0.45, travelSeconds - poseLagSeconds);
   const maxClimb =

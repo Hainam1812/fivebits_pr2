@@ -110,9 +110,9 @@ export const PixelBar: React.FC<PixelBarProps> = ({
         <div className="relative h-5 sm:h-6 w-full rounded-full bg-[#0B1126] border border-[rgba(148,163,255,0.22)] p-1 overflow-visible">
           <div className="w-full h-full rounded-full overflow-hidden">
             <div
-              className="h-full rounded-full transition-[width] duration-150 ease-out"
+              className="w-full h-full rounded-full origin-left transition-transform duration-150 ease-out"
               style={{
-                width: `${percent}%`,
+                transform: `scaleX(${clamped})`,
                 background: isPass
                   ? 'linear-gradient(90deg, #10B981 0%, #34D399 100%)'
                   : 'linear-gradient(90deg, #14B8A6 0%, #38BDF8 100%)',

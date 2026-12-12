@@ -380,3 +380,22 @@ export const PixelGearIcon: React.FC<IconProps> = ({ size = 18, className = '' }
   </svg>
 );
 
+export const PixelMusicIcon: React.FC<IconProps> = ({ size = 20, className = '' }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    shapeRendering="crispEdges"
+    className={`pixelated shrink-0 ${className}`}
+    aria-hidden="true"
+  >
+    <rect x="6" y="2" width="8" height="2" fill="currentColor" />
+    <rect x="6" y="4" width="2" height="7" fill="currentColor" />
+    <rect x="12" y="4" width="2" height="6" fill="currentColor" />
+    <rect x="3" y="9" width="5" height="4" fill="currentColor" />
+    <rect x="9" y="8" width="5" height="4" fill="currentColor" />
+    <rect x="4" y="10" width="2" height="1" fill="#F3EFE6" />
+    <rect x="10" y="9" width="2" height="1" fill="#F3EFE6" />
+  </svg>
+);
+

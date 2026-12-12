@@ -1,5 +1,6 @@
 import React from 'react';
 import { POSE_CONFIG } from '../config';
+import { PD } from '../lib/poseEngine';
 import type { BirdControlMode, MemeItem } from '../types';
 import { useTheme } from './ThemeProvider';
 
@@ -9,11 +10,12 @@ interface MemeCardProps {
   similarity: number;
   threshold?: number;
   faceScore: number;
-  handScore: number;
+  handScore: number | null;
   faceThr: number;
   handThr: number;
   faceOk: boolean;
   handOk: boolean;
+  needsHand?: boolean;
   controlMode: BirdControlMode;
   isFlapping: boolean;
   inGracePeriod: boolean;
@@ -30,12 +32,14 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
   handThr,
   faceOk,
   handOk,
+  needsHand,
   controlMode,
   isFlapping,
   inGracePeriod,
 }) => {
   const { theme } = useTheme();
   const isSpaceMode = controlMode === 'space';
+  const poseNeedsHand = needsHand ?? PD[meme.poseId].hand !== null;
   const clamped = isSpaceMode ? 0 : Math.max(0, Math.min(1, similarity));
   const percent = clamped * 100;
   const thresholdPercent = Math.round(threshold * 100);
@@ -168,51 +172,89 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
         )}
       </div>
 
-      {/* Hai thanh phụ MẶT / TAY */}
+      {/* Hai thanh phụ MẶT / TAY (Pose 1 chỉ dùng mặt) */}
       <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-        {[
-          { label: 'MẶT', val: isSpaceMode ? 0 : faceScore, thr: faceThr, ok: faceOk },
-          { label: 'TAY', val: isSpaceMode ? 0 : handScore, thr: handThr, ok: handOk },
-        ].map((sub) => {
-          const ratio = Math.max(0, Math.min(1, sub.val));
-          const pct = ratio * 100;
-          const thrPct = Math.round(Math.max(0, Math.min(100, sub.thr * 100)));
-          return (
-            <div key={sub.label} className="flex flex-col gap-0.5">
-              <div className="flex items-center justify-between text-[9px] leading-none">
-                <span className="font-body font-bold text-[var(--text-secondary)]">
-                  {sub.label}
-                </span>
-                <span
-                  className={[
-                    'font-numeric text-[8px]',
-                    !isSpaceMode && sub.ok
-                      ? 'text-[var(--accent-success)]'
-                      : 'text-[var(--accent-info)]',
-                  ].join(' ')}
-                >
-                  {isSpaceMode ? '--' : `${Math.round(pct)}%`}
-                </span>
-              </div>
-              <div className="relative h-1.5 w-full rounded bg-[#0C1020] overflow-visible border border-[var(--border-subtle)]">
-                <div className="w-full h-full overflow-hidden rounded-[inherit]">
-                  <div
-                    className="w-full h-full origin-left transition-transform duration-100"
-                    style={{
-                      transform: `scaleX(${ratio})`,
-                      backgroundColor: !isSpaceMode && sub.ok ? '#34D3A0' : '#62B6F7',
-                    }}
-                  />
-                </div>
+        <div className={poseNeedsHand ? 'flex flex-col gap-0.5' : 'col-span-2 flex flex-col gap-0.5'}>
+          <div className="flex items-center justify-between text-[9px] leading-none">
+            <span className="font-body font-bold text-[var(--text-secondary)]">
+              MẶT
+            </span>
+            <span
+              className={[
+                'font-numeric text-[8px]',
+                !isSpaceMode && faceOk
+                  ? 'text-[var(--accent-success)]'
+                  : 'text-[var(--accent-info)]',
+              ].join(' ')}
+            >
+              {isSpaceMode
+                ? '--'
+                : `${Math.round(Math.max(0, Math.min(1, faceScore)) * 100)}%`}
+            </span>
+          </div>
+          <div className="relative h-1.5 w-full rounded bg-[#0C1020] overflow-visible border border-[var(--border-subtle)]">
+            <div className="w-full h-full overflow-hidden rounded-[inherit]">
+              <div
+                className="w-full h-full origin-left transition-transform duration-100"
+                style={{
+                  transform: `scaleX(${isSpaceMode ? 0 : Math.max(0, Math.min(1, faceScore))})`,
+                  backgroundColor: !isSpaceMode && faceOk ? '#34D3A0' : '#62B6F7',
+                }}
+              />
+            </div>
+            <div
+              aria-hidden="true"
+              className="absolute -top-0.5 -bottom-0.5 w-[1.5px] bg-[#E8C27A] pointer-events-none"
+              style={{ left: `${Math.round(Math.max(0, Math.min(1, faceThr)) * 100)}%` }}
+            />
+          </div>
+        </div>
+
+        {poseNeedsHand ? (
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center justify-between text-[9px] leading-none">
+              <span className="font-body font-bold text-[var(--text-secondary)]">
+                TAY
+              </span>
+              <span
+                className={[
+                  'font-numeric text-[8px]',
+                  !isSpaceMode && handOk
+                    ? 'text-[var(--accent-success)]'
+                    : 'text-[var(--accent-info)]',
+                ].join(' ')}
+              >
+                {isSpaceMode || handScore === null
+                  ? '--'
+                  : `${Math.round(Math.max(0, Math.min(1, handScore)) * 100)}%`}
+              </span>
+            </div>
+            <div className="relative h-1.5 w-full rounded bg-[#0C1020] overflow-visible border border-[var(--border-subtle)]">
+              <div className="w-full h-full overflow-hidden rounded-[inherit]">
                 <div
-                  aria-hidden="true"
-                  className="absolute -top-0.5 -bottom-0.5 w-[1.5px] bg-[#E8C27A] pointer-events-none"
-                  style={{ left: `${thrPct}%` }}
+                  className="w-full h-full origin-left transition-transform duration-100"
+                  style={{
+                    transform: `scaleX(${
+                      isSpaceMode || handScore === null
+                        ? 0
+                        : Math.max(0, Math.min(1, handScore))
+                    })`,
+                    backgroundColor: !isSpaceMode && handOk ? '#34D3A0' : '#62B6F7',
+                  }}
                 />
               </div>
+              <div
+                aria-hidden="true"
+                className="absolute -top-0.5 -bottom-0.5 w-[1.5px] bg-[#E8C27A] pointer-events-none"
+                style={{ left: `${Math.round(Math.max(0, Math.min(1, handThr)) * 100)}%` }}
+              />
             </div>
-          );
-        })}
+          </div>
+        ) : (
+          <p className="col-span-2 font-body font-semibold text-[9px] text-[var(--accent-info)] leading-tight">
+            Chỉ cần biểu cảm
+          </p>
+        )}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BeatGame } from './components/BeatGame';
 import { BirdGame } from './components/BirdGame';
 import { GameScreen } from './components/GameScreen';
 import { MemeSelect } from './components/MemeSelect';
@@ -22,6 +23,7 @@ function MemeMimicApp() {
   const [mode, setMode] = useState<GameMode>('mimic');
   const [pendingMode, setPendingMode] = useState<GameMode | null>(null);
   const [isBirdActive, setIsBirdActive] = useState(false);
+  const [isBeatActive, setIsBeatActive] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [screen, setScreen] = useState<ScreenState>('TITLE');
@@ -39,9 +41,10 @@ function MemeMimicApp() {
 
   const isRoundActive =
     (mode === 'mimic' && screen === 'PLAYING') ||
-    (mode === 'bird' && isBirdActive);
+    (mode === 'bird' && isBirdActive) ||
+    (mode === 'beat' && isBeatActive);
 
-  // Tắt camera ngay khi rời hẳn cả 2 game / unmount
+  // Tắt camera ngay khi rời hẳn các game / unmount
   useEffect(() => {
     return () => {
       poseEngine.stop();
@@ -52,6 +55,7 @@ function MemeMimicApp() {
   const performModeSwitch = useCallback((nextMode: GameMode) => {
     setPendingMode(null);
     setIsBirdActive(false);
+    setIsBeatActive(false);
     setSelectedMeme(null);
     if (nextMode === 'mimic') {
       setScreen((prev) => (prev === 'PLAYING' ? 'SELECT' : prev));
@@ -166,7 +170,11 @@ function MemeMimicApp() {
               </PixelButton>
             ) : (
               <span className="font-display font-extrabold text-base sm:text-lg text-[var(--accent-primary)] whitespace-nowrap">
-                {mode === 'bird' ? 'MEME BIRD' : 'MEME MIMIC'}
+                {mode === 'bird'
+                  ? 'MEME BIRD'
+                  : mode === 'beat'
+                    ? 'MEME BEAT'
+                    : 'MEME MIMIC'}
               </span>
             )}
           </div>
@@ -241,12 +249,21 @@ function MemeMimicApp() {
                   />
                 )}
               </>
-            ) : (
+            ) : mode === 'bird' ? (
               <BirdGame
                 modelState={modelState}
                 debugMode={debugMode}
                 shortcutsDisabled={Boolean(pendingMode) || settingsOpen}
                 onActivePlayChange={setIsBirdActive}
+                onExitToMimic={() => handleRequestModeChange('mimic')}
+              />
+            ) : (
+              <BeatGame
+                modelState={modelState}
+                debugMode={debugMode}
+                muted={muted}
+                shortcutsDisabled={Boolean(pendingMode) || settingsOpen}
+                onActivePlayChange={setIsBeatActive}
                 onExitToMimic={() => handleRequestModeChange('mimic')}
               />
             )}
@@ -279,7 +296,11 @@ function MemeMimicApp() {
             <p className="font-body font-medium text-sm text-[var(--text-secondary)]">
               Lượt chơi hiện tại đang diễn ra. Nếu chuyển sang chế độ{' '}
               <span className="text-[var(--text-primary)] font-bold">
-                {pendingMode === 'bird' ? 'Meme Bird' : 'Mimic Challenge'}
+                {pendingMode === 'bird'
+                  ? 'Meme Bird'
+                  : pendingMode === 'beat'
+                    ? 'Meme Beat'
+                    : 'Mimic Challenge'}
               </span>
               , tiến độ lượt này sẽ được đặt lại.
             </p>

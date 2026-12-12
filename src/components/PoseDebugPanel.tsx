@@ -1,5 +1,5 @@
 import React from 'react';
-import { FACE_KEYS, HAND_KEYS, PD, thrOf } from '../lib/poseEngine';
+import { FACE_KEYS, HAND_KEYS, PD, poseEngine, thrOf } from '../lib/poseEngine';
 import type { PoseEngineSnapshot, PoseId } from '../types';
 import { PixelCheckIcon } from './PixelIcons';
 import { useTheme } from './ThemeProvider';
@@ -9,7 +9,6 @@ interface PoseDebugPanelProps {
   targetPoseId: PoseId;
   targetLabel: string;
   delegateUsed: 'GPU' | 'CPU';
-  poseAvailable: boolean;
   birdExtra?: {
     fps: number;
     vy: number;
@@ -26,12 +25,19 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
   targetPoseId,
   targetLabel,
   delegateUsed,
-  poseAvailable,
   birdExtra,
 }) => {
   const { theme } = useTheme();
   const targetFaceKey = PD[targetPoseId].face;
   const targetHandKey = PD[targetPoseId].hand;
+  const perf = snapshot?.perf;
+  const engineStatus = poseEngine.getEngineStatus();
+  const workerStatus = perf?.workerStatus ?? engineStatus.workerStatus;
+  const workerActive = perf?.workerActive ?? engineStatus.workerActive;
+  const workerFallbackReason =
+    perf?.workerFallbackReason ?? engineStatus.workerFallbackReason;
+  const workerSelfTestMs =
+    perf?.workerSelfTestMs ?? engineStatus.workerSelfTestMs;
 
   return (
     <div className="theme-subpanel p-3.5 sm:p-4 w-full flex flex-col gap-3 font-body text-xs sm:text-sm">
@@ -48,16 +54,16 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
 
         <div className="flex flex-wrap items-center gap-3 font-numeric text-[11px]">
           <span className="text-[var(--text-primary)]">
-            FPS: {birdExtra ? birdExtra.fps : (snapshot?.fps ?? 0)}
+            gameFps: {birdExtra ? birdExtra.fps : (perf?.gameFps ?? 0)}
           </span>
           <span className="text-[var(--accent-info)]">
-            inferMs: {snapshot?.inferMs ?? 0}ms
+            detectHz: {perf?.detectHz ?? 0}Hz
           </span>
           <span className="text-[var(--accent-primary)]">
             stable: {snapshot?.stable ?? 'null'}
           </span>
           <span className="text-[var(--text-secondary)]">
-            {snapshot?.delegateUsed ?? delegateUsed}
+            {perf?.delegate ?? delegateUsed}
           </span>
           {birdExtra && (
             <>
@@ -70,6 +76,107 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
             </>
           )}
         </div>
+      </div>
+
+      {/* Live Perf Telemetry */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-[var(--text-secondary)]">
+        <span>
+          faceMs:{' '}
+          <span className="font-numeric text-[var(--text-primary)]">
+            {perf?.faceMs ?? 0}ms
+          </span>
+        </span>
+        <span>
+          handMs:{' '}
+          <span className="font-numeric text-[var(--text-primary)]">
+            {perf?.handMs ?? 0}ms
+          </span>
+        </span>
+        <span>
+          knnMs:{' '}
+          <span className="font-numeric text-[var(--text-primary)]">
+            {perf?.knnMs ?? 0}ms
+          </span>
+        </span>
+        <span>
+          blockP95:{' '}
+          <span className="font-numeric text-[var(--accent-primary)]">
+            {perf?.blockP95 ?? 0}ms
+          </span>
+        </span>
+        <span>
+          dropped:{' '}
+          <span
+            className={
+              (perf?.droppedPct ?? 0) > 10
+                ? 'font-numeric text-[var(--accent-danger)]'
+                : 'font-numeric text-[var(--accent-success)]'
+            }
+          >
+            {perf?.droppedPct ?? 0}%
+          </span>
+        </span>
+        <span>
+          longTasks:{' '}
+          <span className="font-numeric text-[var(--text-primary)]">
+            {perf?.longTaskCount ?? 0}
+          </span>
+        </span>
+        <span>
+          worker:{' '}
+          <span
+            className={
+              workerActive
+                ? 'text-[var(--accent-success)]'
+                : 'text-[var(--accent-primary)]'
+            }
+          >
+            {workerActive ? 'ON' : 'FALLBACK'}
+          </span>
+        </span>
+        <span>
+          stagger:{' '}
+          <span className="text-[var(--accent-info)]">
+            {perf?.stagger ? 'ON' : 'OFF'}
+          </span>
+        </span>
+        <span>
+          level:{' '}
+          <span className="font-numeric text-[var(--text-primary)]">
+            {perf?.level ?? 0}
+          </span>
+        </span>
+      </div>
+
+      {/* Trạng thái Web Worker chi tiết */}
+      <div className="px-2.5 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col gap-1 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-display font-bold text-[var(--text-secondary)]">
+            Trạng thái Web Worker:
+          </span>
+          <span
+            className={
+              workerStatus === 'active'
+                ? 'font-bold text-[var(--accent-success)]'
+                : 'font-bold text-[var(--accent-primary)]'
+            }
+          >
+            {workerStatus === 'active'
+              ? `ES Module Worker (?worker&inline)${
+                  workerSelfTestMs !== null ? ` · Tự kiểm tra ${workerSelfTestMs}ms` : ''
+                }`
+              : 'Luồng chính thích nghi (Fallback)'}
+          </span>
+        </div>
+        {workerStatus === 'active' ? (
+          <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+            Đã nạp vision_wasm_internal.js qua shim self.import và vượt qua khung tự kiểm tra 15s (1 Worker chung Face + Hand).
+          </p>
+        ) : (
+          <p className="text-[11px] text-[var(--accent-primary)] leading-snug">
+            Lý do: {workerFallbackReason ?? 'Chưa khởi chạy Worker hoặc đang chạy ở luồng chính.'}
+          </p>
+        )}
       </div>
 
       {/* Status metadata */}
@@ -87,26 +194,14 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
           </span>
         </span>
         <span>
-          PoseLandmarker:{' '}
-          <span
-            className={
-              (snapshot?.poseAvailable ?? poseAvailable) && snapshot?.usePose
-                ? 'text-[var(--accent-success)]'
-                : 'text-[var(--accent-warn)]'
-            }
-          >
-            {!(snapshot?.poseAvailable ?? poseAvailable)
-              ? 'Không khả dụng'
-              : snapshot?.usePose
-                ? 'Có (bật)'
-                : 'Tắt'}
-          </span>
-        </span>
-        <span>
           Thấy:{' '}
           <span className="text-[var(--text-primary)]">
             {snapshot
-              ? `${snapshot.hasFace ? 'Mặt' : 'KHÔNG mặt'}, ${snapshot.handCount} tay${snapshot.hasPose ? ', Body' : ''}`
+              ? `${snapshot.hasFace ? 'Mặt' : 'KHÔNG mặt'}, ${
+                  targetHandKey === null
+                    ? 'Chỉ cần mặt'
+                    : `${snapshot.handCount} tay`
+                }`
               : '--'}
           </span>
         </span>
@@ -176,6 +271,7 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
           <div className="flex flex-col gap-1">
             <p className="font-display font-bold text-xs text-[var(--accent-info)] mb-0.5">
               ĐỘNG TÁC TAY (cuối | luật | KNN)
+              {targetHandKey === null ? ' · Đang bỏ qua (Pose 1)' : ''}
             </p>
             {HAND_KEYS.map((key) => {
               const fin = snapshot.scores.handFinal[key] ?? 0;
@@ -189,6 +285,7 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
                   className={[
                     'flex items-center justify-between gap-2 px-2 py-1 rounded bg-[var(--bg-canvas)] text-xs',
                     isTarget ? 'border border-[var(--accent-primary)]/60' : '',
+                    targetHandKey === null ? 'opacity-50' : '',
                   ].join(' ')}
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
