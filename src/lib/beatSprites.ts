@@ -40,6 +40,7 @@ export interface TrackRenderState {
   nowPerf: number;
   particles: BeatParticle[];
   reducedMotion: boolean;
+  transparentBg?: boolean;
 }
 
 export interface StageRenderState {
@@ -746,14 +747,6 @@ export function drawBeatTrackFrame(
   ctx.imageSmoothingEnabled = false;
 
   const laneCount = state.lanePoses.length;
-  const bg = getTrackBackground(state.theme, laneCount, state.scrollDir, internalW, internalH);
-  if (bg) {
-    ctx.drawImage(bg, 0, 0);
-  } else {
-    ctx.fillStyle = '#0C1020';
-    ctx.fillRect(0, 0, internalW, internalH);
-  }
-
   const atlas = getThemeAtlas(state.theme);
   const { laneWidth, startX, receptorY, tileSize } = getTrackGeometry(
     laneCount,
@@ -761,6 +754,41 @@ export function drawBeatTrackFrame(
     internalW,
     internalH
   );
+
+  if (state.transparentBg) {
+    ctx.clearRect(0, 0, internalW, internalH);
+    const trackW = laneWidth * laneCount;
+    // Scrim tối bán trong suốt sau các làn nốt để đảm bảo tương phản rõ trên mọi ảnh GIF nền
+    ctx.fillStyle = 'rgba(7, 10, 21, 0.72)';
+    ctx.fillRect(startX - 4, 0, trackW + 8, internalH);
+
+    for (let i = 0; i < laneCount; i++) {
+      const lx = startX + i * laneWidth;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.015)';
+      ctx.fillRect(lx + 2, 0, laneWidth - 4, internalH);
+      if (i > 0) {
+        ctx.fillStyle = state.theme === 'pixel' ? 'rgba(29, 37, 74, 0.85)' : 'rgba(148,163,255,0.22)';
+        ctx.fillRect(lx, 0, 2, internalH);
+      }
+    }
+
+    // Viền nhẹ 2 mép đường nhịp
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fillRect(startX - 2, 0, 2, internalH);
+    ctx.fillRect(startX + trackW, 0, 2, internalH);
+
+    // Đường receptor ngang tĩnh
+    ctx.fillStyle = state.theme === 'pixel' ? 'rgba(232,194,122,0.34)' : 'rgba(148,163,255,0.34)';
+    ctx.fillRect(startX, receptorY - 2, trackW, 4);
+  } else {
+    const bg = getTrackBackground(state.theme, laneCount, state.scrollDir, internalW, internalH);
+    if (bg) {
+      ctx.drawImage(bg, 0, 0);
+    } else {
+      ctx.fillStyle = '#0C1020';
+      ctx.fillRect(0, 0, internalW, internalH);
+    }
+  }
 
   // Vạch nhịp (beat bar) chạy theo songTimeMs
   const beatMs = 60000 / Math.max(40, state.bpm);

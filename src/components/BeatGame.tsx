@@ -11,6 +11,7 @@ import {
   getChartDurationMs,
   validateChart,
 } from '../lib/beatCharts';
+import { beatCustomAssets } from '../lib/beatAssets';
 import {
   type BotVisualPose,
   createBeatParticlePool,
@@ -270,6 +271,29 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
   // Health bar pixel icons per theme
   const healthIcons = useMemo(() => getHealthIconDataUrls(theme), [theme]);
+
+  // Trạng thái fallback an toàn cho GIF tùy chỉnh (src/assets/beat/)
+  const [bgImgError, setBgImgError] = useState(false);
+  const [playerImgError, setPlayerImgError] = useState(false);
+  const [opponentImgError, setOpponentImgError] = useState(false);
+  const [playerIconError, setPlayerIconError] = useState(false);
+  const [opponentIconError, setOpponentIconError] = useState(false);
+
+  const hasBgGif = Boolean(beatCustomAssets.background && !bgImgError);
+  const hasBgGifRef = useRef(hasBgGif);
+  hasBgGifRef.current = hasBgGif;
+
+  const useCustomPlayerGif = Boolean(beatCustomAssets.hasPlayerGif && !playerImgError);
+  const useCustomOpponentGif = Boolean(beatCustomAssets.hasOpponentGif && !opponentImgError);
+  const useCustomStageGifs = useCustomPlayerGif || useCustomOpponentGif;
+  const useCustomStageGifsRef = useRef(useCustomStageGifs);
+  useCustomStageGifsRef.current = useCustomStageGifs;
+
+  // Pose hiển thị cho nhân vật GIF (cập nhật đồng bộ cùng HUD <= 12Hz)
+  const [visualPoses, setVisualPoses] = useState<{
+    player: PlayerVisualPose;
+    bot: BotVisualPose;
+  }>({ player: 'idle', bot: 'bounce0' });
 
   // AudioClock instance & gameplay mutable refs (zero React alloc inside rAF)
   const audioClockRef = useRef<AudioClock | null>(null);
@@ -893,6 +917,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
     });
 
     setResultSummary(null);
+    setVisualPoses({ player: 'idle', bot: 'bounce0' });
     setHud({
       subPhase: 'COUNTDOWN',
       countdownText: '3',
@@ -1182,7 +1207,8 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       // Vẽ Canvas đường nhịp
       const trackCanvas = trackCanvasRef.current;
       if (trackCanvas) {
-        const tctx = trackCanvas.getContext('2d', { alpha: false });
+        const transparentBg = hasBgGifRef.current;
+        const tctx = trackCanvas.getContext('2d', { alpha: transparentBg });
         if (tctx) {
           drawBeatTrackFrame(tctx, {
             lanePoses: chart.lanes,
@@ -1199,13 +1225,14 @@ export const BeatGame: React.FC<BeatGameProps> = ({
             nowPerf: now,
             particles: particlesRef.current,
             reducedMotion: reducedMotionRef.current,
+            transparentBg,
           });
         }
       }
 
-      // Vẽ Canvas sân khấu nhân vật
+      // Vẽ Canvas sân khấu nhân vật (chỉ khi không dùng nhân vật GIF tùy chỉnh)
       const stageCanvas = stageCanvasRef.current;
-      if (stageCanvas) {
+      if (stageCanvas && !useCustomStageGifsRef.current) {
         const sctx = stageCanvas.getContext('2d', { alpha: false });
         if (sctx) {
           drawBeatStageFrame(sctx, stageCanvas.width, stageCanvas.height, {
@@ -1278,6 +1305,14 @@ export const BeatGame: React.FC<BeatGameProps> = ({
               ? Math.round(hitOffsetSumRef.current / hitOffsetCountRef.current)
               : null,
         }));
+
+        const nextPlayerPose = playerPoseRef.current;
+        const nextBotPose = botPoseRef.current;
+        setVisualPoses((prev) =>
+          prev.player === nextPlayerPose && prev.bot === nextBotPose
+            ? prev
+            : { player: nextPlayerPose, bot: nextBotPose }
+        );
       }
 
       rafIdRef.current = requestAnimationFrame(loop);
@@ -1838,6 +1873,31 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                 <strong className="font-numeric text-[var(--text-primary)]">1–5</strong> Pose giả (chế độ thử)
               </span>
             </div>
+
+            {/* Trạng thái tài nguyên GIF & giao diện tùy chỉnh */}
+            <div className="theme-subpanel p-3.5 flex flex-col gap-1 text-xs font-body text-[var(--text-secondary)]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display font-bold text-[var(--text-primary)]">
+                  Tài nguyên GIF &amp; Giao diện
+                </span>
+                <span
+                  className={
+                    beatCustomAssets.hasAnyGif
+                      ? 'font-numeric text-[10px] text-[var(--accent-success)]'
+                      : 'font-numeric text-[10px] text-[var(--text-muted)]'
+                  }
+                >
+                  {beatCustomAssets.hasAnyGif
+                    ? `${beatCustomAssets.loadedNames.length} tệp`
+                    : 'Mặc định Pixel'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                {beatCustomAssets.hasAnyGif
+                  ? `Đã nhúng từ src/assets/beat/: ${beatCustomAssets.loadedNames.join(', ')}.`
+                  : 'Đặt GIF vào src/assets/beat/ (background.gif, player-idle.gif, opponent-idle.gif...) và HTML mẫu vào design/ để tự động thay giao diện.'}
+              </p>
+            </div>
           </div>
         </div>
       </section>
@@ -2263,22 +2323,66 @@ export const BeatGame: React.FC<BeatGameProps> = ({
   const healthSegments = 16;
   const filledSegments = Math.round((hud.health * healthSegments));
 
+  const customOpponentSrc =
+    visualPoses.bot === 'sad'
+      ? beatCustomAssets.opponent.sad ?? beatCustomAssets.opponent.idle
+      : visualPoses.bot === 'bounce1'
+        ? beatCustomAssets.opponent.bounce ?? beatCustomAssets.opponent.idle
+        : beatCustomAssets.opponent.idle;
+  const customPlayerSrc =
+    beatCustomAssets.player[visualPoses.player] ?? beatCustomAssets.player.idle;
+
+  const botHealthIconSrc =
+    !opponentIconError && beatCustomAssets.opponentIcon
+      ? beatCustomAssets.opponentIcon
+      : healthIcons.botUrl;
+  const playerHealthIconSrc =
+    !playerIconError && beatCustomAssets.playerIcon
+      ? beatCustomAssets.playerIcon
+      : healthIcons.playerUrl;
+
   return (
     <section
       ref={containerRef}
       className={[
-        'max-w-7xl mx-auto px-3 sm:px-4 py-3 flex flex-col gap-3',
+        'relative max-w-7xl mx-auto px-3 sm:px-4 py-3 flex flex-col gap-3',
+        hasBgGif && !isPseudoFullscreen ? 'overflow-hidden rounded-[var(--radius-card)]' : '',
         isPseudoFullscreen ? 'fixed inset-0 z-50 bg-[var(--bg-canvas)] overflow-y-auto' : '',
         isShaking ? 'translate-x-1 -translate-y-0.5 transition-transform duration-75' : '',
       ].join(' ')}
     >
+      {/* Lớp nền GIF sân khấu động (tự động kích hoạt khi có file trong src/assets/beat/) */}
+      {hasBgGif && beatCustomAssets.background && (
+        <>
+          <img
+            src={beatCustomAssets.background}
+            alt="Nền sân khấu Meme Beat"
+            referrerPolicy="no-referrer"
+            onError={() => setBgImgError(true)}
+            className={[
+              'pointer-events-none select-none absolute inset-0 w-full h-full object-cover z-0',
+              reducedMotion ? 'opacity-50' : 'opacity-85',
+            ].join(' ')}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-[#070A15]/88 via-[#070A15]/55 to-[#070A15]/78"
+          />
+        </>
+      )}
+
       {/* Gợi ý xoay ngang trên điện thoại dọc (không chặn chơi) */}
-      <div className="sm:hidden text-center text-[11px] font-body text-[var(--accent-info)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-control)] px-2.5 py-1">
+      <div className="relative z-10 sm:hidden text-center text-[11px] font-body text-[var(--accent-info)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-control)] px-2.5 py-1">
         Gợi ý: Xoay ngang màn hình để quan sát rõ sân khấu và camera hơn.
       </div>
 
       {/* HUD trên */}
-      <div className="theme-panel px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div
+        className={[
+          'relative z-10 theme-panel px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5',
+          hasBgGif ? '!bg-[#0C1020]/78 backdrop-blur-sm' : '',
+        ].join(' ')}
+      >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="font-display font-extrabold text-sm sm:text-base text-[var(--accent-primary)] truncate">
             {activeChart.title}
@@ -2365,7 +2469,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
       {/* Cảnh báo nhẹ khi chạy fallback luồng chính / CPU */}
       {isLowPerfFallback && (
-        <div className="px-3 py-1.5 rounded-[var(--radius-control)] border border-[var(--accent-warn)]/60 bg-[var(--bg-surface)] text-xs font-body text-[var(--accent-warn)] flex flex-wrap items-center justify-between gap-2">
+        <div className="relative z-10 px-3 py-1.5 rounded-[var(--radius-control)] border border-[var(--accent-warn)]/60 bg-[var(--bg-surface)] text-xs font-body text-[var(--accent-warn)] flex flex-wrap items-center justify-between gap-2">
           <span>
             Chế độ này cần máy đủ mạnh, nhận diện sẽ trễ hơn ({poseCheckInfo.delegate === 'CPU' ? 'CPU' : 'Luồng chính'}).
           </span>
@@ -2383,7 +2487,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       )}
 
       {audioBlocked && (
-        <div className="p-2.5 rounded-[var(--radius-control)] border border-[var(--accent-warn)] bg-[var(--accent-warn)]/15 flex items-center justify-between gap-2">
+        <div className="relative z-10 p-2.5 rounded-[var(--radius-control)] border border-[var(--accent-warn)] bg-[var(--accent-warn)]/15 flex items-center justify-between gap-2">
           <span className="font-body text-xs text-[var(--accent-warn)]">
             AudioContext bị chặn — bấm để bật âm thanh đồng bộ nhịp!
           </span>
@@ -2400,20 +2504,99 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       )}
 
       {/* Bố cục chính: 3 cột trên md+ (Nhân vật | Đường nhịp | Camera + TIẾP THEO), full track trên mobile */}
-      <div className="relative grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+      <div className="relative z-10 grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
         {/* CỘT TRÁI (md: 3 cols): Nhân vật BOOM-BOT & Người chơi */}
-        <div className="hidden md:flex md:col-span-3 theme-panel p-3 flex-col justify-between gap-3">
+        <div
+          className={[
+            'hidden md:flex md:col-span-3 theme-panel p-3 flex-col justify-between gap-3',
+            hasBgGif ? '!bg-[#0C1020]/75 backdrop-blur-sm' : '',
+          ].join(' ')}
+        >
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between text-xs font-display font-bold">
-              <span className="text-[var(--accent-info)]">BOOM-BOT</span>
+              <span className="text-[var(--accent-info)]">ĐỐI THỦ</span>
               <span className="text-[var(--accent-primary)]">BẠN</span>
             </div>
-            <canvas
-              ref={stageCanvasRef}
-              width={240}
-              height={180}
-              className="w-full aspect-[4/3] rounded-[var(--radius-control)] border border-[var(--border-subtle)] pixelated"
-            />
+
+            {useCustomStageGifs ? (
+              <div
+                className={[
+                  'relative w-full aspect-[4/3] rounded-[var(--radius-control)] border border-[var(--border-subtle)] overflow-hidden flex items-end justify-around px-2 pb-2',
+                  hasBgGif ? 'bg-[#070A15]/45' : 'bg-[#0C1020]',
+                ].join(' ')}
+              >
+                {/* Đèn nền Fever nhẹ */}
+                {hud.fever && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-[var(--accent-primary)]/12"
+                  />
+                )}
+                {/* Sàn sân khấu */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-[#182042]/80 border-t-2 border-[var(--accent-primary)]/70"
+                />
+
+                {/* Nhân vật Đối thủ (GIF hoặc icon pixel dự phòng) */}
+                <div className="relative z-10 flex items-end justify-center w-[46%] h-[82%]">
+                  {useCustomOpponentGif && customOpponentSrc ? (
+                    <img
+                      src={customOpponentSrc}
+                      alt="Nhân vật đối thủ Meme Beat"
+                      referrerPolicy="no-referrer"
+                      onError={() => setOpponentImgError(true)}
+                      className={[
+                        'max-w-full max-h-full object-contain transition-transform duration-100',
+                        !reducedMotion && visualPoses.bot === 'bounce1' ? '-translate-y-1' : '',
+                      ].join(' ')}
+                    />
+                  ) : healthIcons.botUrl ? (
+                    <img
+                      src={healthIcons.botUrl}
+                      alt="BOOM-BOT"
+                      className={[
+                        'w-16 h-16 pixelated transition-transform duration-100',
+                        !reducedMotion && visualPoses.bot === 'bounce1' ? '-translate-y-1' : '',
+                      ].join(' ')}
+                    />
+                  ) : null}
+                </div>
+
+                {/* Nhân vật Người chơi (GIF hoặc icon pixel dự phòng) */}
+                <div className="relative z-10 flex items-end justify-center w-[46%] h-[82%]">
+                  {useCustomPlayerGif && customPlayerSrc ? (
+                    <img
+                      src={customPlayerSrc}
+                      alt="Nhân vật của bạn trong Meme Beat"
+                      referrerPolicy="no-referrer"
+                      onError={() => setPlayerImgError(true)}
+                      className={[
+                        'max-w-full max-h-full object-contain transition-transform duration-100',
+                        !reducedMotion &&
+                        visualPoses.player !== 'idle' &&
+                        visualPoses.player !== 'miss'
+                          ? '-translate-y-1.5 scale-[1.04]'
+                          : '',
+                      ].join(' ')}
+                    />
+                  ) : healthIcons.playerUrl ? (
+                    <img
+                      src={healthIcons.playerUrl}
+                      alt="Bạn"
+                      className="w-16 h-16 pixelated"
+                    />
+                  ) : null}
+                </div>
+              </div>
+            ) : (
+              <canvas
+                ref={stageCanvasRef}
+                width={240}
+                height={180}
+                className="w-full aspect-[4/3] rounded-[var(--radius-control)] border border-[var(--border-subtle)] pixelated"
+              />
+            )}
           </div>
 
           <div className="theme-subpanel p-2.5 flex flex-col gap-1.5 text-xs font-body text-[var(--text-secondary)]">
@@ -2453,7 +2636,12 @@ export const BeatGame: React.FC<BeatGameProps> = ({
         </div>
 
         {/* CỘT GIỮA (md: 5 cols, full trên mobile): Đường nhịp */}
-        <div className="md:col-span-5 theme-panel p-2.5 sm:p-3 flex flex-col items-center justify-center relative overflow-hidden">
+        <div
+          className={[
+            'md:col-span-5 theme-panel p-2.5 sm:p-3 flex flex-col items-center justify-center relative overflow-hidden',
+            hasBgGif ? '!bg-[#0C1020]/55 backdrop-blur-[2px]' : '',
+          ].join(' ')}
+        >
           {/* Tiêu đề làn (trạm chạm pose giả ở chế độ thử) */}
           <div className="w-full max-w-[360px] flex items-center justify-around mb-1.5 px-2">
             {activeChart.lanes.map((pid) => {
@@ -2488,6 +2676,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
           {/* Canvas Đường Nhịp (chạm/click trực tiếp để chốt nhịp trên màn cảm ứng) */}
           <div className="relative w-full max-w-[360px] aspect-[220/300]">
             <canvas
+              key={hasBgGif ? 'track-alpha' : 'track-opaque'}
               ref={trackCanvasRef}
               width={trackInternalW}
               height={trackInternalH}
@@ -2597,7 +2786,12 @@ export const BeatGame: React.FC<BeatGameProps> = ({
         {/* CỘT PHẢI (md: 4 cols): Ô camera 4:3 (desktop) / pip góc trên phải (mobile) + Huy hiệu pose + Thẻ TIẾP THEO */}
         <div className="md:col-span-4 flex flex-col gap-3">
           {/* Mobile PiP camera nhỏ ở góc trên phải, không che receptor */}
-          <div className="theme-panel p-3 flex flex-col gap-2.5">
+          <div
+            className={[
+              'theme-panel p-3 flex flex-col gap-2.5',
+              hasBgGif ? '!bg-[#0C1020]/78 backdrop-blur-sm' : '',
+            ].join(' ')}
+          >
             <div className="flex items-center justify-between gap-2">
               <span className="font-display font-bold text-xs text-[var(--text-secondary)]">
                 CAMERA NHẬN DIỆN
@@ -2658,7 +2852,12 @@ export const BeatGame: React.FC<BeatGameProps> = ({
           </div>
 
           {/* Thẻ TIẾP THEO */}
-          <div className="theme-panel p-3 flex items-center justify-between gap-3">
+          <div
+            className={[
+              'theme-panel p-3 flex items-center justify-between gap-3',
+              hasBgGif ? '!bg-[#0C1020]/78 backdrop-blur-sm' : '',
+            ].join(' ')}
+          >
             <div className="flex items-center gap-3 min-w-0">
               {upcomingMeme ? (
                 <img
@@ -2718,10 +2917,21 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       </div>
 
       {/* Thanh máu kéo co kiểu FNF nằm ngang phía dưới */}
-      <div className="theme-panel px-3.5 py-2.5 flex items-center gap-3">
+      <div
+        className={[
+          'relative z-10 theme-panel px-3.5 py-2.5 flex items-center gap-3',
+          hasBgGif ? '!bg-[#0C1020]/78 backdrop-blur-sm' : '',
+        ].join(' ')}
+      >
         <div className="flex items-center gap-1.5 shrink-0">
-          {healthIcons.botUrl && (
-            <img src={healthIcons.botUrl} alt="BOOM-BOT" className="w-7 h-7 pixelated" />
+          {botHealthIconSrc && (
+            <img
+              src={botHealthIconSrc}
+              alt="Đối thủ"
+              referrerPolicy="no-referrer"
+              onError={() => setOpponentIconError(true)}
+              className="w-7 h-7 object-contain pixelated"
+            />
           )}
           <span className="hidden sm:inline font-numeric text-[10px] text-[var(--accent-danger)]">
             BOT
@@ -2772,15 +2982,21 @@ export const BeatGame: React.FC<BeatGameProps> = ({
           <span className="hidden sm:inline font-numeric text-[10px] text-[var(--accent-success)]">
             {healthPct}%
           </span>
-          {healthIcons.playerUrl && (
-            <img src={healthIcons.playerUrl} alt="Bạn" className="w-7 h-7 pixelated" />
+          {playerHealthIconSrc && (
+            <img
+              src={playerHealthIconSrc}
+              alt="Bạn"
+              referrerPolicy="no-referrer"
+              onError={() => setPlayerIconError(true)}
+              className="w-7 h-7 object-contain pixelated"
+            />
           )}
         </div>
       </div>
 
       {/* Bảng Debug ?debug=1 mở rộng cho nhịp điệu */}
       {debugMode && (
-        <div className="flex flex-col gap-3">
+        <div className="relative z-10 flex flex-col gap-3">
           <div className="theme-subpanel p-3.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs font-body">
             <span className="font-display font-bold text-[var(--accent-info)]">
               DEBUG RHYTHM (?debug=1)

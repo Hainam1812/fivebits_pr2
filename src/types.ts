@@ -107,6 +107,9 @@ export interface PosePerfStats {
   delegate: 'GPU' | 'CPU';
   stagger: boolean;
   workerActive: boolean;
+  workerStatus?: 'active' | 'fallback';
+  workerFallbackReason?: string | null;
+  workerSelfTestMs?: number | null;
   level: number;
   degraded: boolean;
   degradedReason: string | null;
@@ -172,6 +175,9 @@ export interface BenchmarkReport {
   longTaskCount: number;
   staggerUsed: boolean;
   workerActive: boolean;
+  workerStatus?: 'active' | 'fallback';
+  workerFallbackReason?: string | null;
+  workerSelfTestMs?: number | null;
   verdict: 'Tốt' | 'Chấp nhận được' | 'Nặng';
   findings: Array<{ reason: string; action: string }>;
 }

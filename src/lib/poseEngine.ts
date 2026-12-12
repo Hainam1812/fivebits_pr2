@@ -847,6 +847,8 @@ let faceLM: mpVision.FaceLandmarker | null = null;
 let handLM: mpVision.HandLandmarker | null = null;
 
 let usingWorker = false;
+let workerFallbackReason: string | null = null;
+let workerSelfTestMs: number | null = null;
 let downscaleCanvas: HTMLCanvasElement | null = null;
 
 let delegateUsed: 'GPU' | 'CPU' = 'GPU';
@@ -1327,6 +1329,7 @@ export async function init(opts: {
 
   initPromise = (async () => {
     onStatus?.('Đang khởi tạo Web Worker nhận diện (không chặn game)...', 16);
+    const workerInitStart = performance.now();
     const workerRes = await initPoseWorker({
       wasmUrl: WASM_URL,
       faceModel: FACE_MODEL,
@@ -1337,11 +1340,15 @@ export async function init(opts: {
 
     if (workerRes.ok) {
       usingWorker = true;
+      workerFallbackReason = null;
+      workerSelfTestMs = Math.round(performance.now() - workerInitStart);
       delegateUsed = workerRes.delegateUsed;
       gpuFallbackTriggered = workerRes.delegateUsed === 'CPU';
       onStatus?.('Đã nạp MediaPipe & Warm-up trong Web Worker!', 82);
     } else {
       usingWorker = false;
+      workerFallbackReason = workerRes.reason;
+      workerSelfTestMs = null;
       onStatus?.('Đang chuẩn bị MediaPipe... (Lần đầu tải hơi lâu)', 24);
       const mod = await loadVisionModule();
       fileset = fileset ?? (await mod.FilesetResolver.forVisionTasks(WASM_URL));
@@ -1395,6 +1402,9 @@ export function getEngineStatus() {
     delegateUsed,
     gpuFallbackTriggered,
     workerActive: usingWorker,
+    workerStatus: (usingWorker ? 'active' : 'fallback') as 'active' | 'fallback',
+    workerFallbackReason,
+    workerSelfTestMs,
     hasDataset: datasetLoaded,
     counts: getDatasetCounts(),
   };
@@ -2130,6 +2140,9 @@ function finalizeDetectionTick(opts: {
       delegate: delegateUsed,
       stagger: staggerActive,
       workerActive: usingWorker,
+      workerStatus: usingWorker ? 'active' : 'fallback',
+      workerFallbackReason,
+      workerSelfTestMs,
       level: hzIndex,
       degraded: degradedFlag,
       degradedReason,
@@ -2646,6 +2659,9 @@ export async function runBenchmark(
       longTaskCount,
       staggerUsed,
       workerActive: usingWorker,
+      workerStatus: usingWorker ? 'active' : 'fallback',
+      workerFallbackReason,
+      workerSelfTestMs,
       verdict,
       findings,
     };
