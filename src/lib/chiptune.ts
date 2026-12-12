@@ -55,6 +55,18 @@ export const SONG_PROFILES: Record<string, ChiptuneSongProfile> = {
     arpPattern: [0, 2, 1, 2, 0, 1, 2, 0],
     drumPattern: 'BHHBXHHBBHHBXHXH',
   },
+  'love-play': {
+    rootMidi: 53, // F3
+    chords: [
+      [0, 4, 7], // I (F)
+      [7, 11, 14], // V (C)
+      [9, 12, 16], // vi (Dm)
+      [5, 9, 12], // IV (Bb)
+    ],
+    bassPattern: [0, 2, 1, 2, 0, 1, 2, 1],
+    arpPattern: [0, 1, 2, 1, 2, 1, 0, 1],
+    drumPattern: 'B.H.X.HHB.HBX.H.',
+  },
 };
 
 function midiToFreq(midi: number): number {

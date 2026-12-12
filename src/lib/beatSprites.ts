@@ -599,6 +599,20 @@ export function getPoseSpriteDataUrl(pose: PoseId, theme: ThemeName): string {
   return atlas.noteTiles[pose]?.toDataURL() ?? '';
 }
 
+export function getStageCharacterFallbackUrls(theme: ThemeName): {
+  playerUrl: string;
+  botUrl: string;
+  botSadUrl: string;
+} {
+  const atlas = getThemeAtlas(theme);
+  if (!atlas) return { playerUrl: '', botUrl: '', botSadUrl: '' };
+  return {
+    playerUrl: atlas.player.idle.toDataURL(),
+    botUrl: atlas.bot.bounce0.toDataURL(),
+    botSadUrl: atlas.bot.sad.toDataURL(),
+  };
+}
+
 function getTrackBackground(
   theme: ThemeName,
   laneCount: number,

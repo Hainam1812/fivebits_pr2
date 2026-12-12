@@ -529,6 +529,28 @@
   animation: new-best-bounce 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
 }
 
+@keyframes beatWinPop {
+  0% {
+    transform: scale(1.6);
+  }
+  60% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes beatBlink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.animate-beat-blink {
+  animation: beatBlink 1s steps(2) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pixel-blink,
   .animate-star-twinkle,
@@ -545,7 +567,8 @@
   .animate-stagger-1,
   .animate-stagger-2,
   .animate-meme-flip,
-  .animate-new-best {
+  .animate-new-best,
+  .animate-beat-blink {
     animation: none !important;
   }
 }

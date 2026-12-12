@@ -55,6 +55,20 @@ export const BUILTIN_SONGS: BuiltInSongDef[] = [
     durationSec: 70,
     seed: 350377,
   },
+  {
+    id: 'love-play',
+    title: 'LOVE PLAY',
+    subtitle: 'Màn đôi Emma + Đức tại Công viên, giai điệu tươi sáng giữ nhịp ổn định',
+    bpm: 104,
+    defaultDifficulty: 'normal',
+    lanesByDifficulty: {
+      easy: [1, 2, 3],
+      normal: [1, 2, 3, 4],
+      hard: [1, 2, 3, 4, 5],
+    },
+    durationSec: 64,
+    seed: 481923,
+  },
 ];
 
 function createSeededRng(seed: number): () => number {
