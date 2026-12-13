@@ -1,14 +1,27 @@
-import React from 'react';
-import { POSE_CONFIG } from '../config';
+import React, { useEffect, useRef, useState } from 'react';
+import { MEME_IMAGE_CONFIG, POSE_CONFIG } from '../config';
+import {
+  decodeMemeImage,
+  getPool,
+  getResolvedSrc,
+  markMemeImageFailed,
+  pickImage,
+} from '../lib/memeImages';
 import { PD } from '../lib/poseEngine';
-import type { BirdControlMode, MemeImageVariant, MemeItem } from '../types';
-import { MemeImg } from './MemeImg';
+import type { BirdControlMode, MemeItem, PoseId } from '../types';
 import { useTheme } from './ThemeProvider';
+
+export interface ActiveBirdMemeImageInfo {
+  poseId: PoseId;
+  key: string;
+  fileName: string;
+  isFallback: boolean;
+}
 
 interface MemeCardProps {
   meme: MemeItem;
-  variant?: MemeImageVariant | null;
   memeChangeSeq: number;
+  pillarScore?: number;
   similarity: number;
   threshold?: number;
   faceScore: number;
@@ -21,12 +34,21 @@ interface MemeCardProps {
   controlMode: BirdControlMode;
   isFlapping: boolean;
   inGracePeriod: boolean;
+  onActiveImageChange?: (info: ActiveBirdMemeImageInfo) => void;
+}
+
+interface DisplayedMemeVisual {
+  src: string;
+  key: string;
+  fileName: string;
+  isFallback: boolean;
+  animToken: string;
 }
 
 export const MemeCard: React.FC<MemeCardProps> = React.memo(({
   meme,
-  variant,
   memeChangeSeq,
+  pillarScore = 0,
   similarity,
   threshold = POSE_CONFIG.THRESHOLD,
   faceScore,
@@ -39,6 +61,7 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
   controlMode,
   isFlapping,
   inGracePeriod,
+  onActiveImageChange,
 }) => {
   const { theme } = useTheme();
   const isSpaceMode = controlMode === 'space';
@@ -50,12 +73,115 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
   const activeSegments = Math.round(clamped * totalSegments);
   const isPass = !isSpaceMode && (clamped >= threshold || isFlapping);
 
+  const [visual, setVisual] = useState<DisplayedMemeVisual>(() => ({
+    src: meme.image,
+    key: meme.id,
+    fileName: 'pixel-fallback',
+    isFallback: true,
+    animToken: `${meme.id}-${memeChangeSeq}-${pillarScore}`,
+  }));
+
+  const currentKeyRef = useRef<string | null>(null);
+  const onActiveImageChangeRef = useRef(onActiveImageChange);
+  onActiveImageChangeRef.current = onActiveImageChange;
+
+  useEffect(() => {
+    onActiveImageChangeRef.current?.({
+      poseId: meme.poseId,
+      key: visual.key,
+      fileName: visual.fileName,
+      isFallback: visual.isFallback,
+    });
+  }, [meme.poseId, visual.key, visual.fileName, visual.isFallback]);
+
+  // Chọn và decode xong ảnh mới trước khi thay để không bị nháy hình
+  useEffect(() => {
+    let cancelled = false;
+    const nextAnimToken = `${meme.id}-${memeChangeSeq}-${pillarScore}`;
+
+    const setFallback = () => {
+      if (cancelled) return;
+      currentKeyRef.current = null;
+      setVisual({
+        src: meme.image,
+        key: meme.id,
+        fileName: 'pixel-fallback',
+        isFallback: true,
+        animToken: nextAnimToken,
+      });
+    };
+
+    if (!MEME_IMAGE_CONFIG.ENABLED_BIRD) {
+      setFallback();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const resolveValidImage = async () => {
+      const triedKeys = new Set<string>();
+      const maxAttempts = Math.max(1, getPool(meme.poseId).length);
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const excludeKey =
+          attempt === 0 ? currentKeyRef.current : undefined;
+        let candidate = pickImage(meme.poseId, { excludeKey });
+        if (candidate && triedKeys.has(candidate.key)) {
+          const remaining = getPool(meme.poseId).filter(
+            (e) => !triedKeys.has(e.key)
+          );
+          candidate =
+            remaining.length > 0
+              ? remaining[Math.floor(Math.random() * remaining.length)]
+              : null;
+        }
+        if (!candidate) break;
+        triedKeys.add(candidate.key);
+
+        const resolvedSrc = getResolvedSrc(candidate);
+        if (!resolvedSrc) {
+          markMemeImageFailed(candidate.key);
+          continue;
+        }
+
+        const ok = await decodeMemeImage(candidate);
+        if (cancelled) return;
+
+        if (ok) {
+          currentKeyRef.current = candidate.key;
+          setVisual({
+            src: resolvedSrc,
+            key: candidate.key,
+            fileName: candidate.fileName,
+            isFallback: false,
+            animToken: nextAnimToken,
+          });
+          return;
+        }
+      }
+
+      setFallback();
+    };
+
+    void resolveValidImage();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [meme.poseId, meme.id, meme.image, memeChangeSeq, pillarScore]);
+
   const getPixelSegmentColor = (active: boolean) => {
     if (!active) return 'bg-[#0C1020]';
     if (isPass) return 'bg-[#34D3A0]';
     if (clamped >= threshold * 0.65) return 'bg-[#E8C27A]';
     return 'bg-[#62B6F7]';
   };
+
+  const imgBoxScale = MEME_IMAGE_CONFIG.BIRD_CARD_SCALE;
+  const imgMaxPx = Math.round(92 * imgBoxScale);
+  const imgRenderMode = visual.isFallback
+    ? 'pixelated'
+    : MEME_IMAGE_CONFIG.IMAGE_RENDERING;
 
   return (
     <div
@@ -90,21 +216,45 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
 
       {/* Animated Meme Content */}
       <div
-        key={`${meme.id}-${memeChangeSeq}`}
+        key={visual.animToken}
         className="flex items-center gap-2 animate-meme-flip"
       >
         <div
+          style={{
+            width: `clamp(36px, calc(5.8cqw * ${imgBoxScale}), ${imgMaxPx}px)`,
+            height: `clamp(36px, calc(5.8cqw * ${imgBoxScale}), ${imgMaxPx}px)`,
+          }}
           className={[
-            'w-9 h-9 sm:w-11 sm:h-11 shrink-0 flex items-center justify-center p-1 bg-[var(--bg-canvas)]',
+            'shrink-0 flex items-center justify-center p-1 bg-[var(--bg-canvas)] overflow-hidden',
             theme === 'pixel'
               ? 'border-2 border-[#070A15] rounded-[6px]'
               : 'border border-[rgba(148,163,255,0.28)] rounded-[10px]',
           ].join(' ')}
         >
-          <MemeImg
-            meme={meme}
-            variant={variant}
-            className="w-full h-full object-contain"
+          <img
+            src={visual.src}
+            alt={meme.label}
+            decoding="async"
+            draggable={false}
+            referrerPolicy="no-referrer"
+            onError={() => {
+              if (!visual.isFallback) {
+                markMemeImageFailed(visual.key);
+                currentKeyRef.current = null;
+                setVisual((prev) => ({
+                  ...prev,
+                  src: meme.image,
+                  key: meme.id,
+                  fileName: 'pixel-fallback',
+                  isFallback: true,
+                }));
+              }
+            }}
+            style={{
+              objectFit: 'contain',
+              imageRendering: imgRenderMode,
+            }}
+            className="w-full h-full select-none"
           />
         </div>
         <div className="min-w-0 flex-1">

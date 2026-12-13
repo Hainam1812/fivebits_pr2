@@ -11,6 +11,8 @@ import type {
   PoseId,
   PoseMode,
   PoseSettings,
+  StaticImageEvalResult,
+  StaticPoseBreakdown,
 } from '../types';
 import {
   captureDownscaledBitmap,
@@ -2675,6 +2677,191 @@ export async function runBenchmark(
   }
 }
 
+let staticEvalBusy = false;
+
+export async function evaluateImage(
+  source: HTMLImageElement | HTMLCanvasElement | ImageBitmap
+): Promise<StaticImageEvalResult> {
+  while (staticEvalBusy) {
+    await new Promise<void>((r) => window.setTimeout(r, 12));
+  }
+  staticEvalBusy = true;
+  try {
+    if (!isModelReady()) {
+      await init();
+    }
+
+    const rawW =
+      source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+    const rawH =
+      source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+    if (!rawW || !rawH) {
+      throw new Error('Ảnh không có kích thước hợp lệ.');
+    }
+
+    let waitTicks = 0;
+    while (busy && waitTicks < 30) {
+      await new Promise<void>((r) => window.setTimeout(r, 10));
+      waitTicks += 1;
+    }
+
+    const maxDim = 640;
+    const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
+    const tw = Math.max(64, Math.round(rawW * scale));
+    const th = Math.max(64, Math.round(rawH * scale));
+
+    const evalCanvas = document.createElement('canvas');
+    evalCanvas.width = tw;
+    evalCanvas.height = th;
+    const evalCtx = evalCanvas.getContext('2d');
+    if (!evalCtx) {
+      throw new Error('Không khởi tạo được canvas đọc ảnh.');
+    }
+    evalCtx.drawImage(source, 0, 0, tw, th);
+
+    // Canvas rỗng 64x64 để xóa ROI tracking cũ của VIDEO mode
+    const resetCanvas = document.createElement('canvas');
+    resetCanvas.width = 64;
+    resetCanvas.height = 64;
+    const resetCtx = resetCanvas.getContext('2d');
+    if (resetCtx) {
+      resetCtx.fillStyle = '#181820';
+      resetCtx.fillRect(0, 0, 64, 64);
+    }
+
+    const tStart = performance.now();
+    let fr: FaceResultLike = null;
+    let hr: HandResultLike = null;
+
+    if (usingWorker) {
+      const resetBmp = await createImageBitmap(resetCanvas);
+      await detectInPoseWorker(resetBmp, true, true, performance.now());
+
+      const bmp1 = await createImageBitmap(evalCanvas);
+      const r1 = await detectInPoseWorker(bmp1, true, true, performance.now());
+      fr = r1.fr;
+      hr = r1.hr;
+
+      const bmp2 = await createImageBitmap(evalCanvas);
+      const r2 = await detectInPoseWorker(bmp2, true, true, performance.now());
+      if (r2.fr?.faceLandmarks?.length || !fr?.faceLandmarks?.length) {
+        fr = r2.fr;
+      }
+      if (r2.hr?.landmarks?.length || !hr?.landmarks?.length) {
+        hr = r2.hr;
+      }
+    } else if (faceLM || handLM) {
+      if (faceLM) {
+        lastFaceTs = nextMonotonicTs(lastFaceTs);
+        faceLM.detectForVideo(resetCanvas, lastFaceTs);
+      }
+      if (handLM) {
+        lastHandTs = nextMonotonicTs(lastHandTs);
+        handLM.detectForVideo(resetCanvas, lastHandTs);
+      }
+
+      if (faceLM) {
+        lastFaceTs = nextMonotonicTs(lastFaceTs);
+        fr = faceLM.detectForVideo(evalCanvas, lastFaceTs);
+        lastFaceTs = nextMonotonicTs(lastFaceTs);
+        const fr2 = faceLM.detectForVideo(evalCanvas, lastFaceTs);
+        if (fr2?.faceLandmarks?.length || !fr?.faceLandmarks?.length) {
+          fr = fr2;
+        }
+      }
+      if (handLM) {
+        lastHandTs = nextMonotonicTs(lastHandTs);
+        hr = handLM.detectForVideo(evalCanvas, lastHandTs);
+        lastHandTs = nextMonotonicTs(lastHandTs);
+        const hr2 = handLM.detectForVideo(evalCanvas, lastHandTs);
+        if (hr2?.landmarks?.length || !hr?.landmarks?.length) {
+          hr = hr2;
+        }
+      }
+    } else {
+      throw new Error('Model nhận diện chưa sẵn sàng.');
+    }
+
+    const prevAspect = ASPECT;
+    ASPECT = tw / th;
+    try {
+      const effectiveMode: PoseMode =
+        currentMode === 'knn' && !datasetLoaded ? 'rule' : currentMode;
+      const needKnn = effectiveMode !== 'rule' && datasetLoaded;
+      const ex = extract(fr, hr, false, needKnn);
+
+      const ruleF = ex.face ? faceScores(ex.bl, ex.face, {}) : { ...ZERO_FACE };
+      const ruleH = handScores(ex, {});
+
+      let kf: { scores: Record<string, number>; nearest: number } | null = null;
+      let kh: { scores: Record<string, number>; nearest: number } | null = null;
+      if (needKnn) {
+        kf = ex.blVec ? knnScores(ex.blVec, dataset.face, C.KNN_K) : null;
+        kh = knnScores(handVec(ex), dataset.hand, C.KNN_K);
+      }
+
+      const fs = combine(ruleF, kf, FACE_KEYS, effectiveMode, {});
+      const hs = combine(ruleH, kh, HAND_KEYS, effectiveMode, {});
+      const [poseId, bestScore] = decidePose(fs, hs, null);
+
+      const poses = {} as Record<PoseId, StaticPoseBreakdown>;
+      for (const pid of [1, 2, 3, 4, 5] as PoseId[]) {
+        const def = PD[pid];
+        const f = fs[def.face] ?? 0;
+        const h = def.hand ? (hs[def.hand] ?? 0) : null;
+        const faceThr = thrOf(def.face);
+        const handThr = def.hand ? thrOf(def.hand) : 0;
+        const faceOk = f >= faceThr;
+        const handOk = def.hand ? (h ?? 0) >= handThr : true;
+        const passed = faceOk && handOk;
+        const score = def.hand
+          ? Math.sqrt(Math.max(0, f) * Math.max(0, h ?? 0))
+          : f;
+        poses[pid] = {
+          score,
+          face: f,
+          hand: h,
+          faceThr,
+          handThr,
+          faceOk,
+          handOk,
+          passed,
+        };
+      }
+
+      const facePoints: Array<{ x: number; y: number }> = [];
+      if (ex.face) {
+        for (const i of [13, 14, 0, 17, 61, 291, 234, 454, 152, 10]) {
+          const p = ex.face[i];
+          if (p) facePoints.push({ x: p.x, y: p.y });
+        }
+      }
+      const handPoints = ex.infos.map((info) =>
+        info.lm.map((p) => ({ x: p.x, y: p.y }))
+      );
+
+      return {
+        poseId,
+        bestScore,
+        hasFace: ex.face !== null,
+        handCount: ex.infos.length,
+        poses,
+        mode: effectiveMode,
+        threshold: C.THRESHOLD,
+        delegate: delegateUsed,
+        workerActive: usingWorker,
+        processingMs: Math.round(performance.now() - tStart),
+        facePoints,
+        handPoints,
+      };
+    } finally {
+      ASPECT = prevAspect;
+    }
+  } finally {
+    staticEvalBusy = false;
+  }
+}
+
 export const poseEngine = {
   init,
   startCamera,
@@ -2696,6 +2883,7 @@ export const poseEngine = {
   getSettingsSnapshot,
   isModelReady,
   runBenchmark,
+  evaluateImage,
   thrOf,
   FACE_KEYS,
   HAND_KEYS,

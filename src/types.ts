@@ -1,6 +1,6 @@
 export type ScreenState = 'TITLE' | 'SELECT' | 'PLAYING';
 
-export type GameMode = 'mimic' | 'bird' | 'beat';
+export type GameMode = 'mimic' | 'bird' | 'beat' | 'test';
 
 export type ThemeName = 'pixel' | 'navy';
 
@@ -31,21 +31,12 @@ export type CameraErrorCode =
   | 'CAMERA_ERROR'
   | null;
 
-export interface MemeImageVariant {
-  url: string;
-  label: string;
-  isFallbackPixel: boolean;
-}
-
 export interface MemeItem {
   poseId: PoseId;
   id: string;
   label: string;
   hint: string;
   image: string;
-  fallbackImage: string;
-  isPixelArt: boolean;
-  images: MemeImageVariant[];
   accent?: string;
   difficulty?: MemeDifficulty;
 }
@@ -167,6 +158,32 @@ export interface PoseDebugStats {
   holdingLift: boolean;
   inGracePeriod: boolean;
   predictMs: number;
+}
+
+export interface StaticPoseBreakdown {
+  score: number;
+  face: number;
+  hand: number | null;
+  faceThr: number;
+  handThr: number;
+  faceOk: boolean;
+  handOk: boolean;
+  passed: boolean;
+}
+
+export interface StaticImageEvalResult {
+  poseId: PoseId | null;
+  bestScore: number;
+  hasFace: boolean;
+  handCount: number;
+  poses: Record<PoseId, StaticPoseBreakdown>;
+  mode: PoseMode;
+  threshold: number;
+  delegate: 'GPU' | 'CPU';
+  workerActive: boolean;
+  processingMs: number;
+  facePoints: Array<{ x: number; y: number }>;
+  handPoints: Array<Array<{ x: number; y: number }>>;
 }
 
 export interface BenchmarkReport {

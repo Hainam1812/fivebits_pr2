@@ -1,4 +1,3 @@
-import { resolvePoseMemeAssets } from './lib/memeAssets';
 import type { MemeDifficulty, MemeItem, PerfPriority, PoseMode, ThemeName } from './types';
 
 // Thời gian tối đa mỗi lượt chơi Mimic Challenge (giây)
@@ -20,6 +19,31 @@ export const POSE_CONFIG = {
 
 // Alias tiện dụng trỏ về nguồn duy nhất POSE_CONFIG.THRESHOLD
 export const THRESHOLD = POSE_CONFIG.THRESHOLD;
+
+/**
+ * Cấu hình tính năng "ẢNH MEME THEO POSE" cho Meme Bird & Meme Beat (thuần hiển thị):
+ * - ENABLED_BIRD / ENABLED_BEAT: Bật/tắt dùng ảnh meme thay cho hình pixel mặc định ở từng chế độ.
+ * - POOL_PER_POSE: Số ảnh tối đa mỗi pose được chọn ngẫu nhiên cho 1 phiên chơi (0 = dùng toàn bộ ảnh).
+ * - AVOID_REPEAT: Tránh lặp lại cùng 1 ảnh ở 2 lần đổi liên tiếp nếu pool có từ 2 ảnh trở lên.
+ * - IMAGE_RENDERING: "auto" (ảnh mịn cho ảnh thật/meme) hoặc "pixelated" (giữ pixel art sắc cạnh).
+ * - BIRD_CARD_SCALE: Hệ số phóng to khung ảnh trong thẻ "MEME HIỆN TẠI" của Meme Bird (mặc định 1.6).
+ * - BIRD_CARD_MAX_W_PCT: Trần chiều rộng cột thẻ bên phải theo % chiều rộng khung game Bird (tránh che chim).
+ * - NOTE_STYLE: "framed" (giữ khung màu accent của làn + ảnh bên trong) hoặc "bare" (chỉ vẽ ảnh nốt Beat).
+ * - NOTE_FIT: "contain" (vừa khít giữ tỉ lệ bên trong ô nốt) hoặc "cover" (phủ kín khung nốt).
+ * - NOTE_PADDING_PX: Khoảng đệm (px canvas nội bộ) giữa viền nốt Beat và ảnh khi dùng NOTE_STYLE = "framed".
+ */
+export const MEME_IMAGE_CONFIG = {
+  ENABLED_BIRD: true,
+  ENABLED_BEAT: true,
+  POOL_PER_POSE: 8,
+  AVOID_REPEAT: true,
+  IMAGE_RENDERING: 'auto' as 'auto' | 'pixelated',
+  BIRD_CARD_SCALE: 1.6,
+  BIRD_CARD_MAX_W_PCT: 38,
+  NOTE_STYLE: 'framed' as 'framed' | 'bare',
+  NOTE_FIT: 'contain' as 'contain' | 'cover',
+  NOTE_PADDING_PX: 4,
+} as const;
 
 /**
  * Cấu hình hiệu năng & thích ứng thời gian thực cho MediaPipe:
@@ -393,10 +417,9 @@ const pose5Svg = renderPixelSvg(
 
 /**
  * Danh sách 5 Pose chuẩn cho MediaPipe (poseId: 1..5).
- * Cách thêm ảnh meme thật (có thể đặt nhiều ảnh cho mỗi pose):
- * - Đặt các file ảnh (.png, .jpg, .jpeg, .webp, .gif) vào thư mục `src/assets/memes/pose1/` .. `pose5/`.
- * - Vite sẽ tự nhúng toàn bộ ảnh vào file build duy nhất `dist/index.html` và dùng chung cho cả 3 chế độ chơi.
- * - Thư mục pose nào đang trống sẽ tự dùng ảnh pixel SVG mặc định làm dự phòng.
+ * Cách thay ảnh pixel mặc định bằng ảnh meme thật:
+ * - Đặt ảnh thật vào thư mục `public/` (ví dụ `public/memes/pose1.png`) rồi đổi `image: './memes/pose1.png'`,
+ *   HOẶC truyền trực tiếp chuỗi base64 Data URL (`data:image/png;base64,...`).
  */
 export const MEMES: MemeItem[] = [
   {
@@ -404,7 +427,7 @@ export const MEMES: MemeItem[] = [
     id: 'pose1',
     label: 'NGẠC NHIÊN',
     hint: 'Nhướn mày, mở to mắt, há miệng',
-    ...resolvePoseMemeAssets(1, pose1Svg, 'NGẠC NHIÊN'),
+    image: pose1Svg,
     accent: PIXEL_ACCENT_PALETTE[0],
     difficulty: 'Easy',
   },
@@ -413,7 +436,7 @@ export const MEMES: MemeItem[] = [
     id: 'pose2',
     label: 'IM LẶNG + NGÓN TAY LÊN MIỆNG',
     hint: 'Đặt một ngón trỏ lên môi, khép miệng',
-    ...resolvePoseMemeAssets(2, pose2Svg, 'IM LẶNG + NGÓN TAY LÊN MIỆNG'),
+    image: pose2Svg,
     accent: PIXEL_ACCENT_PALETTE[1],
     difficulty: 'Normal',
   },
@@ -422,7 +445,7 @@ export const MEMES: MemeItem[] = [
     id: 'pose3',
     label: 'CƯỜI THẤY RĂNG + TAY ALO',
     hint: 'Cười lộ răng, giơ tay kiểu cầm điện thoại',
-    ...resolvePoseMemeAssets(3, pose3Svg, 'CƯỜI THẤY RĂNG + TAY ALO'),
+    image: pose3Svg,
     accent: PIXEL_ACCENT_PALETTE[2],
     difficulty: 'Normal',
   },
@@ -431,7 +454,7 @@ export const MEMES: MemeItem[] = [
     id: 'pose4',
     label: 'CHẮP TAY + NHẮM 2 MẮT',
     hint: 'Chắp hai tay trước ngực, nhắm chặt mắt',
-    ...resolvePoseMemeAssets(4, pose4Svg, 'CHẮP TAY + NHẮM 2 MẮT'),
+    image: pose4Svg,
     accent: PIXEL_ACCENT_PALETTE[3],
     difficulty: 'Normal',
   },
@@ -440,7 +463,7 @@ export const MEMES: MemeItem[] = [
     id: 'pose5',
     label: 'NHÍU MÀY + NẮM ĐẤM',
     hint: 'Nhíu mày, siết nắm đấm giơ lên',
-    ...resolvePoseMemeAssets(5, pose5Svg, 'NHÍU MÀY + NẮM ĐẤM'),
+    image: pose5Svg,
     accent: PIXEL_ACCENT_PALETTE[4],
     difficulty: 'Normal',
   },

@@ -1,0 +1,62 @@
+THÊM tính năng "ẢNH MEME THEO POSE" cho dự án React + TypeScript + Vite + Tailwind hiện tại. Người dùng đặt ảnh vào các thư mục chia theo pose; game dùng ảnh đó thay cho hình pixel ở HAI nơi: (1) game MEME BIRD: ảnh nằm trong khung ảnh của thẻ "MEME HIỆN TẠI", khung được phóng to; (2) game MEME BEAT: ảnh thay cho hình bên trong các nốt (người dùng gọi là "mũi tên") đang chạy trên đường nhịp. Ảnh được chọn NGẪU NHIÊN trong thư mục của đúng pose cần dùng. Đây là thay đổi THUẦN HIỂN THỊ: KHÔNG thay đổi logic game. Tổng ảnh khoảng 2,3 MB và PHẢI được NHÚNG vào một file HTML duy nhất bằng `vite-plugin-singlefile`.
+
+## 0. QUY TẮC
+1. KHÔNG đổi logic của bất kỳ game nào: nhận diện pose (engine, worker, `target.passed`...), chọn pose mục tiêu và đổi pose khi vượt cột, vật lý/cột/va chạm/mạng/điểm của Bird; chart, `validateChart`, `audioClock`, `chiptune`, cửa sổ chấm, phán định, máu, combo, Fever, điểm cao, hiệu chuẩn của Beat; `MEMES` (`poseId`, `label`, `hint`, `accent`, `difficulty`); mọi key localStorage hiện có. KHÔNG sửa MEME MIMIC (Mimic Challenge) và các màn khác. Không thêm thư viện, không sửa `package.json`, không sửa `vite.config.ts` (nếu cho là bắt buộc phải sửa thì DỪNG và hỏi).
+2. Bộ ngẫu nhiên chọn ảnh PHẢI ĐỘC LẬP với mọi RNG của game (RNG có seed của chart, RNG sinh cột, RNG chọn pose): dùng `Math.random` hoặc RNG riêng, không dùng hay tiêu thụ RNG của game, để chart và chuỗi pose giữ nguyên như trước.
+3. Không gắn thêm trường vào dữ liệu chart hay đối tượng nốt/cột. Việc gán ảnh cho nốt nằm trong cấu trúc song song (`Map`/mảng theo chỉ số nốt) do lớp hiển thị giữ.
+4. Chỉ được sửa ở các điểm hiển thị đã nêu (thẻ meme của Bird; chỗ vẽ hình bên trong nốt của Beat). Liệt kê từng chỗ sửa (trước/sau) trong báo cáo. Cần sửa nhiều hơn, hoặc phải đổi state machine thì DỪNG và hỏi.
+5. Điều gì phải suy đoán thì KHÔNG LÀM: ghi thành câu hỏi kèm phương án mặc định (mục 8). Chỉ Q1 (thư mục không khớp) là chặn; các câu còn lại dùng mặc định nếu tôi không trả lời và ghi rõ vào báo cáo.
+6. ĐIỀU KIỆN DỪNG VÀ HOÀN TÁC (quan trọng): nếu KHÔNG nhúng được ảnh vào MỘT file HTML (ví dụ build lỗi; `dist/` còn file ảnh rời hoặc `index.html` còn tham chiếu đường dẫn ảnh tương đối; mở `dist/index.html` một mình thì ảnh vỡ mà chuỗi dự phòng không khắc phục được; plugin cần đổi cấu hình mà tôi chưa cho phép), thì KHÔNG làm tiếp: hoàn tác TOÀN BỘ thay đổi để dự án quay về đúng trạng thái trước khi bắt đầu (xem mục 1 về nhánh/sao lưu), và chỉ BÁO CÁO: nguyên nhân, bằng chứng (lệnh đã chạy, kết quả), và các phương án đề xuất. Không để lại bản sửa dang dở.
+
+## 1. GIAI ĐOẠN 0: SAO LƯU, KHẢO SÁT, THỬ NHÚNG (chưa sửa code game)
+- Sao lưu: nếu có git, tạo nhánh mới (ví dụ `feat/meme-images`) và đảm bảo cây làm việc sạch hoặc đã commit trước đó; nếu không có git thì sao chép các file sẽ sửa vào `.backup-meme-images/`. Ghi lại cách hoàn tác.
+- Quét `src/assets` tìm các thư mục ảnh meme theo pose (chưa có thì tạo cấu trúc mặc định ở mục 2 và để trống). Liệt kê: tên thư mục, số ảnh, loại, kích thước pixel, dung lượng từng file, TỔNG dung lượng (dự kiến ~2,3 MB), ảnh > 2000px, GIF động, file không đọc được.
+- THỬ NHÚNG TRƯỚC (không động tới game): thêm tạm `src/lib/memeImages.ts` với `import.meta.glob` (mục 2), tham chiếu nó ở một điểm vô hại, chạy `npm run build`, rồi kiểm tra `dist/` chỉ có `index.html` và ảnh nằm trong đó dưới dạng data URL (liệt kê lệnh `grep` và kết quả). Nếu thử nhúng THẤT BẠI thì áp dụng quy tắc 0.6 ngay.
+- Tìm trong code: component thẻ "MEME HIỆN TẠI" của Bird và cách nó nhận meme/pose hiện tại; chỗ vẽ nốt trên canvas của Beat (hàm vẽ nốt, kích thước nốt, màu theo `accent`, xử lý resize/fullscreen/DPR). Nếu đã có lớp sân khấu mới của Beat (`BeatStage`...) thì tích hợp ở đó, nếu chưa thì sửa trực tiếp chỗ vẽ hiện tại.
+- Báo cáo ngắn: bảng thư mục/ảnh, bảng ánh xạ thư mục → `poseId`, kết quả thử nhúng, các điểm sẽ sửa, câu hỏi cần hỏi.
+
+## 2. NẠP ẢNH (`src/lib/memeImages.ts`), NHÚNG VÀO FILE
+- Cấu trúc mặc định: `src/assets/memes/pose1/` … `pose5/`. Ánh xạ thư mục → `poseId` bằng cấu hình `POSE_FOLDERS` có thể sửa, so khớp tên đã chuẩn hóa (`normalize("NFC")`, không phân biệt hoa thường, bỏ khoảng trắng/gạch) theo các dạng `pose1`, `pose_1`, `pose-1`, `pose 1`, `1`, hoặc tên bắt đầu bằng `1.`/`1 -`. Thư mục không khớp thì KHÔNG đoán, hỏi (Q1).
+- `import.meta.glob("/src/assets/memes/**/*.{png,jpg,jpeg,webp,gif,avif}", { eager: true, query: "?url", import: "default" })` để `vite-plugin-singlefile` nhúng thành data URL. Không dùng `public/`, không dùng `fetch` cho asset nhúng, không có đường dẫn tương đối ra ngoài.
+- Dung lượng: báo tổng dung lượng gốc và dung lượng `dist/index.html` ước tính (≈ ×1.33). Tổng > 20 MB thì cảnh báo kèm 5 file nặng nhất; > 50 MB thì DỪNG và hỏi. KHÔNG tự nén, đổi định dạng hay chỉnh ảnh, chỉ đề xuất.
+- Cấu hình `MEME_IMAGE_CONFIG` trong `config.ts` (comment tiếng Việt): `ENABLED_BIRD = true`, `ENABLED_BEAT = true`, `POOL_PER_POSE = 8` (mỗi phiên chơi chỉ dùng tối đa K ảnh mỗi pose, chọn ngẫu nhiên lúc bắt đầu; 0 = không giới hạn), `AVOID_REPEAT = true`, `IMAGE_RENDERING = "auto"` (hoặc "pixelated"), `BIRD_CARD_SCALE = 1.6`, `BIRD_CARD_MAX_W_PCT = 38`, `NOTE_STYLE = "framed"` (hoặc "bare"), `NOTE_FIT = "contain"` (hoặc "cover"), `NOTE_PADDING_PX = 4`.
+- API: `getPool(poseId)`, `pickImage(poseId, { excludeKey })` (ngẫu nhiên, tránh trùng ảnh liền trước nếu pool > 1 và `AVOID_REPEAT`), `prepareSession(poseIds)` (chọn pool và decode sẵn, trả `Promise`), `release()`.
+- Decode an toàn: mọi ảnh đi qua `SafeImg`/hook với `img.decode()` (timeout 5 giây) trước khi dùng, cache theo khóa. Ảnh lỗi thì loại khỏi pool; pose không có ảnh hợp lệ nào thì DÙNG LẠI hình pixel hiện có (hành vi như trước). Không bao giờ hiện ảnh vỡ, `src` rỗng hay chữ `alt`.
+- Bộ nhớ: chuyển data URL → Blob URL một lần cho các ảnh trong pool phiên chơi (`atob` → `Uint8Array` → `Blob` → `createObjectURL`), cache theo khóa, `revokeObjectURL` khi rời game. Không giải mã trước ảnh ngoài pool.
+- `?debug=1`: khối "ẢNH MEME": số ảnh mỗi pose (tổng/pool), ảnh đang dùng cho target hiện tại, ảnh lỗi, pose đang dùng hình pixel dự phòng, số `<img>` vỡ (phải bằng 0).
+
+## 3. MEME BIRD
+- Trong thẻ "MEME HIỆN TẠI", ảnh thay cho hình pixel: `<img>` với `object-fit: contain`, `image-rendering` theo `IMAGE_RENDERING`, `decoding="async"`, `draggable={false}`. Nhãn, `hint`, thanh độ giống, thanh MẶT/TAY giữ nguyên.
+- Đổi ảnh mỗi khi mục tiêu đổi (lúc bắt đầu và mỗi lần vượt cột; nếu pose không đổi mà pool > 1 thì vẫn đổi sang ảnh khác). Ảnh mới phải `decode()` xong rồi mới thay để animation lật/trượt hiện có không nháy. KHÔNG thêm hay đổi state của vòng chơi; chọn ảnh ở lớp hiển thị khi nhận props/sự kiện đổi mục tiêu sẵn có. Pose chưa có ảnh thì vẫn hiện hình pixel.
+- PHÓNG TO KHUNG ẢNH: phóng khung ảnh trong thẻ theo `BIRD_CARD_SCALE` (mặc định 1.6), tối đa `BIRD_CARD_MAX_W_PCT` chiều rộng khung game, dùng đơn vị tương đối theo khung game (lớn hơn khi fullscreen), giữ tỉ lệ ảnh. Thẻ nằm cùng cột với ô camera, KHÔNG che vùng chim ở bên trái, không chồng lên camera và điểm/mạng. Điện thoại ngang/dọc: thu nhỏ theo tỉ lệ, không tràn. Chỉ đổi kích thước lớp DOM chồng (overlay); canvas game, hitbox và hệ tọa độ logic KHÔNG đổi.
+- Theme: viền/bóng/bo góc dùng biến CSS theme hiện có (Pixel viền cứng, Navy bo mềm); không đổi theme hay font.
+
+## 4. MEME BEAT
+- Mỗi nốt đang chạy hiển thị MỘT ảnh của đúng pose của nốt đó. Gán ảnh cho từng nốt MỘT LẦN khi ván bắt đầu (và khi chơi lại), theo thứ tự nốt, bằng RNG độc lập; nốt liền kề cùng pose không dùng cùng ảnh nếu pool > 1. Lưu trong `Map` theo chỉ số nốt, không sửa chart.
+- Hiển thị theo `NOTE_STYLE`: `"framed"` (mặc định) giữ khung ô nốt theo màu `accent` của làn và đặt ảnh bên trong với `NOTE_PADDING_PX`, `NOTE_FIT`; `"bare"` chỉ vẽ ảnh, bỏ khung. Vị trí, kích thước ô nốt, thứ tự vẽ, hiệu ứng trúng/hụt, popup phán định giữ nguyên. Receptor KHÔNG đổi.
+- Vẽ ở canvas: dựng sẵn ảnh đã thu về ĐÚNG kích thước nốt trên màn hình (kích thước canvas thực × DPR) bằng `createImageBitmap(img, { resizeWidth, resizeHeight, resizeQuality: "high" })` hoặc canvas offscreen một lần, rồi vẽ 1:1 bằng `drawImage` mỗi khung. KHÔNG thu phóng ảnh gốc lớn mỗi khung, KHÔNG dùng `ctx.filter`, KHÔNG cấp phát trong vòng vẽ. Dựng lại cache (debounce) khi đổi kích thước canvas/fullscreen. Chỉ dựng bitmap cho ảnh trong pool phiên chơi; `bitmap.close()` khi thoát game.
+- Ảnh chưa sẵn sàng hoặc pose không có ảnh thì vẽ hình pixel như trước. Giữ nguyên chế độ thử (`testMode`).
+- Trong lúc chơi mọi thứ vẫn phải mượt: `prepareSession` diễn ra ở màn hình chọn/đếm nhịp, không làm trễ lúc bắt đầu nhạc.
+
+## 5. HIỆU NĂNG VÀ TRUY CẬP
+- Không `setState` mỗi khung; không thêm timer; HUD không render lại do việc chọn ảnh; ảnh lớn không được làm tụt fps (mục tiêu giữ ≥ 55 fps như trước). Nếu đo được tụt fps do ảnh, báo kèm lý do và cách xử lý (thu nhỏ ảnh, giảm `POOL_PER_POSE`), không tự đổi thiết kế.
+- `prefers-reduced-motion` và các hoạt ảnh hiện có giữ nguyên. `alt` của ảnh trong thẻ Bird: tên pose.
+
+## 6. KIỂM TRA
+- Sau mỗi giai đoạn: `npm run lint` (`tsc --noEmit`) và `npm run build` pass; `git diff --stat` (hoặc so với bản sao lưu) chứng minh các file bị cấm (engine, chart, audioClock, chiptune, storage, vật lý/cột Bird, MEME MIMIC) KHÔNG đổi, ngoài các chỗ đã nêu.
+- `dist/` chỉ có `index.html`, không còn file ảnh rời, không còn đường dẫn ảnh tương đối (liệt kê lệnh `grep`). Sao chép `index.html` ra thư mục trống rồi mở bằng `file://` và `npm run preview`: ảnh hiển thị, số `<img>` vỡ bằng 0.
+- Thử: pose không có ảnh (hành vi như cũ), có ảnh, thư mục rỗng, một ảnh hỏng; fullscreen; đổi theme giữa ván; chơi lại. Nếu có Playwright/Chromium thì tự động hóa các bước này; không có thì ghi rõ "chưa kiểm tra tự động" và liệt kê các bước tôi cần tự thử.
+
+## 7. GIAI ĐOẠN
+GĐ0: sao lưu, khảo sát, thử nhúng (mục 1). GĐ1: `memeImages.ts`, cấu hình, thẻ Bird; dừng cho tôi kiểm tra. GĐ2: Beat.
+
+## 8. CÂU HỎI (kèm mặc định)
+- Q1 (CHẶN): thư mục ảnh không khớp tên mặc định? In bảng thư mục tìm thấy → `poseId` dự kiến, KHÔNG đoán thư mục lạ, hỏi tôi.
+- Q2: nốt Beat giữ khung màu làn hay chỉ ảnh? Mặc định: giữ khung (`framed`).
+- Q3: ảnh thật/mịn hay pixel art? Mặc định: mịn (`"auto"`); pixel art thì đổi sang `"pixelated"`.
+- Q4: thẻ "TIẾP THEO", huy hiệu pose camera, màn "Kiểm tra pose" và Mimic có dùng ảnh không? Mặc định: KHÔNG đổi (ngoài phạm vi).
+- Q5: GIF động: canvas Beat chỉ dùng được một khung hình tĩnh. Mặc định: nốt dùng khung đầu, thẻ Bird giữ GIF động bằng `<img>`. Nếu có GIF động thì báo trong khảo sát.
+- Q6: `POOL_PER_POSE = 8` có ổn không? Mặc định giữ 8 (với ~2,3 MB có thể đặt 0 để dùng hết ảnh).
+
+## 9. BÁO CÁO CUỐI MỖI GIAI ĐOẠN
+File thêm/đổi; từng chỗ sửa (trước/sau); bảng ảnh và tổng dung lượng; kích thước `dist/index.html`; kết quả kiểm tra mục 6; những gì ĐO ĐƯỢC thật về hiệu năng và những gì CHƯA đo (môi trường xem trước có thể không có camera/GPU thật, không khẳng định đạt fps nếu chưa đo); xác nhận logic các game không đổi. Nếu đã hoàn tác theo quy tắc 0.6, báo rõ nguyên nhân, bằng chứng và trạng thái dự án hiện tại.

@@ -1,4 +1,4 @@
-import { BEAT_CONFIG, MEMES, resolveMemeAccent } from '../config';
+import { BEAT_CONFIG, MEME_IMAGE_CONFIG, MEMES, resolveMemeAccent } from '../config';
 import type { BeatScrollDirection, PoseId, ThemeName } from '../types';
 
 export type PlayerVisualPose = 'idle' | 'pose1' | 'pose2' | 'pose3' | 'pose4' | 'pose5' | 'miss';
@@ -41,6 +41,8 @@ export interface TrackRenderState {
   particles: BeatParticle[];
   reducedMotion: boolean;
   transparentBg?: boolean;
+  noteImageKeys?: Map<number, string>;
+  noteBitmaps?: Map<string, ImageBitmap>;
 }
 
 export interface StageRenderState {
@@ -430,6 +432,7 @@ interface ThemeSpriteAtlas {
   playerHealth: HTMLCanvasElement;
   botHealth: HTMLCanvasElement;
   noteTiles: Record<PoseId, HTMLCanvasElement>;
+  noteFrameTiles: Record<PoseId, HTMLCanvasElement>;
   receptorArrows: HTMLCanvasElement[];
 }
 
@@ -534,7 +537,9 @@ function getThemeAtlas(theme: ThemeName): ThemeSpriteAtlas | null {
   const botHealth = gridToCanvas(BOT_HEALTH_ICON_GRID, botPalette);
 
   // Pre-render ô nốt pixel 32x32 internal (nền màu accent + viền + sprite 16x16 ở giữa)
+  // và khung ô nốt trống (noteFrameTiles) để chèn ảnh meme bên trong khi NOTE_STYLE = "framed"
   const noteTiles = {} as Record<PoseId, HTMLCanvasElement>;
+  const noteFrameTiles = {} as Record<PoseId, HTMLCanvasElement>;
   const poseIds: PoseId[] = [1, 2, 3, 4, 5];
   for (let i = 0; i < poseIds.length; i++) {
     const pid = poseIds[i];
@@ -563,6 +568,27 @@ function getThemeAtlas(theme: ThemeName): ThemeSpriteAtlas | null {
       tctx.drawImage(spriteCanvas, 8, 8, 32, 32);
     }
     noteTiles[pid] = tile;
+
+    const frameTile = document.createElement('canvas');
+    frameTile.width = 48;
+    frameTile.height = 48;
+    const fctx = frameTile.getContext('2d');
+    if (fctx) {
+      fctx.imageSmoothingEnabled = false;
+      // Viền ngoài tối
+      fctx.fillStyle = isPixel ? '#070A15' : '#0B1126';
+      fctx.fillRect(0, 0, 48, 48);
+      // Viền accent theo làn
+      fctx.fillStyle = accent.border;
+      fctx.fillRect(2, 2, 44, 44);
+      // Highlight nhẹ trên mép khung
+      fctx.fillStyle = 'rgba(255,255,255,0.35)';
+      fctx.fillRect(3, 3, 42, 2);
+      // Nền tối bên trong khung để đặt ảnh meme
+      fctx.fillStyle = isPixel ? '#11162E' : '#131B3D';
+      fctx.fillRect(5, 5, 38, 38);
+    }
+    noteFrameTiles[pid] = frameTile;
   }
 
   const receptorArrows = [0, 1, 2, 3, 4].map((idx) =>
@@ -575,6 +601,7 @@ function getThemeAtlas(theme: ThemeName): ThemeSpriteAtlas | null {
     playerHealth,
     botHealth,
     noteTiles,
+    noteFrameTiles,
     receptorArrows,
   };
   atlasCache[theme] = atlas;
@@ -682,6 +709,15 @@ export function getTrackGeometry(
   const receptorY = scrollDir === 'up' ? Math.round(internalH * 0.14) : Math.round(internalH * 0.86);
   const tileSize = Math.min(laneWidth - 10, 68);
   return { laneWidth, startX, receptorY, tileSize };
+}
+
+export function getBeatNoteInnerSize(tileSize: number): number {
+  if (MEME_IMAGE_CONFIG.NOTE_STYLE === 'bare') {
+    return tileSize;
+  }
+  const frameBorderPx = Math.round((5 / 48) * tileSize);
+  const padPx = Math.max(0, MEME_IMAGE_CONFIG.NOTE_PADDING_PX);
+  return Math.max(16, tileSize - (frameBorderPx + padPx) * 2);
 }
 
 // =========================================================================
@@ -916,12 +952,46 @@ export function drawBeatTrackFrame(
       ctx.globalAlpha = 0.78;
     }
 
-    const tile = atlas?.noteTiles[note.pose];
-    if (tile) {
-      ctx.drawImage(tile, nx, drawY, tileSize, tileSize);
+    const memeKey = MEME_IMAGE_CONFIG.ENABLED_BEAT
+      ? state.noteImageKeys?.get(note.id)
+      : undefined;
+    const memeBitmap = memeKey ? state.noteBitmaps?.get(memeKey) : undefined;
+
+    if (memeBitmap && memeBitmap.width > 0 && memeBitmap.height > 0) {
+      if (MEME_IMAGE_CONFIG.NOTE_STYLE === 'framed') {
+        const frameTile = atlas?.noteFrameTiles[note.pose];
+        if (frameTile) {
+          ctx.drawImage(frameTile, nx, drawY, tileSize, tileSize);
+        }
+      }
+      const innerSize = getBeatNoteInnerSize(tileSize);
+      const offset = Math.floor((tileSize - innerSize) / 2);
+      const boxX = nx + offset;
+      const boxY = drawY + offset;
+
+      const scale = Math.min(innerSize / memeBitmap.width, innerSize / memeBitmap.height);
+      const drawW = Math.max(1, Math.round(memeBitmap.width * scale));
+      const drawH = Math.max(1, Math.round(memeBitmap.height * scale));
+      const imgX = boxX + Math.floor((innerSize - drawW) / 2);
+      const imgY = boxY + Math.floor((innerSize - drawH) / 2);
+
+      const smooth = MEME_IMAGE_CONFIG.IMAGE_RENDERING !== 'pixelated';
+      if (smooth) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+      }
+      ctx.drawImage(memeBitmap, imgX, imgY, drawW, drawH);
+      if (smooth) {
+        ctx.imageSmoothingEnabled = false;
+      }
     } else {
-      ctx.fillStyle = '#34D3A0';
-      ctx.fillRect(nx, drawY, tileSize, tileSize);
+      const tile = atlas?.noteTiles[note.pose];
+      if (tile) {
+        ctx.drawImage(tile, nx, drawY, tileSize, tileSize);
+      } else {
+        ctx.fillStyle = '#34D3A0';
+        ctx.fillRect(nx, drawY, tileSize, tileSize);
+      }
     }
     ctx.globalAlpha = 1;
   }

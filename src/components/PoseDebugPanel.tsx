@@ -1,4 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import {
+  getMemeImageDiagnostics,
+  type MemeImageDiagnostics,
+  subscribeMemeImageDiagnostics,
+} from '../lib/memeImages';
 import { FACE_KEYS, HAND_KEYS, PD, poseEngine, thrOf } from '../lib/poseEngine';
 import type { PoseEngineSnapshot, PoseId } from '../types';
 import { PixelCheckIcon } from './PixelIcons';
@@ -9,6 +14,12 @@ interface PoseDebugPanelProps {
   targetPoseId: PoseId;
   targetLabel: string;
   delegateUsed: 'GPU' | 'CPU';
+  memeImageInfo?: {
+    poseId: PoseId;
+    key: string;
+    fileName: string;
+    isFallback: boolean;
+  } | null;
   birdExtra?: {
     fps: number;
     vy: number;
@@ -25,9 +36,26 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
   targetPoseId,
   targetLabel,
   delegateUsed,
+  memeImageInfo = null,
   birdExtra,
 }) => {
   const { theme } = useTheme();
+  const [memeDiag, setMemeDiag] = useState<MemeImageDiagnostics>(() =>
+    getMemeImageDiagnostics()
+  );
+
+  useEffect(() => {
+    if (!birdExtra && !memeImageInfo) return;
+    const refresh = () => setMemeDiag(getMemeImageDiagnostics());
+    refresh();
+    const unsub = subscribeMemeImageDiagnostics(refresh);
+    const id = window.setInterval(refresh, 500);
+    return () => {
+      unsub();
+      window.clearInterval(id);
+    };
+  }, [birdExtra, memeImageInfo]);
+
   const targetFaceKey = PD[targetPoseId].face;
   const targetHandKey = PD[targetPoseId].hand;
   const perf = snapshot?.perf;
@@ -215,7 +243,78 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
         )}
       </div>
 
-      {/* Scores Table: Biểu cảm mặt & Động tác tay */}
+      {/* Khối ẢNH MEME (?debug=1) */}
+      {(birdExtra || memeImageInfo) && (
+        <div className="px-2.5 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col gap-1 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-display font-bold text-[var(--accent-primary)]">
+              ẢNH MEME (?debug=1)
+            </span>
+            <span className="font-numeric">
+              &lt;img&gt; vỡ:{' '}
+              <strong
+                className={
+                  memeDiag.brokenImgCount === 0
+                    ? 'text-[var(--accent-success)]'
+                    : 'text-[var(--accent-danger)]'
+                }
+              >
+                {memeDiag.brokenImgCount}
+              </strong>
+              {' · '}Blob: {memeDiag.activeBlobCount}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[var(--text-secondary)]">
+            <span>
+              Mỗi pose (tổng/pool):{' '}
+              <strong className="font-numeric text-[var(--text-primary)]">
+                {memeDiag.perPose
+                  .map((p) => `P${p.poseId}:${p.total}/${p.pool}`)
+                  .join(' · ')}
+              </strong>
+            </span>
+          </div>
+          <div className="text-[var(--text-secondary)]">
+            <span>
+              Đang dùng:{' '}
+              <strong className="text-[var(--accent-info)]">
+                {memeImageInfo
+                  ? memeImageInfo.isFallback
+                    ? `Pose ${memeImageInfo.poseId} → Pixel dự phòng`
+                    : memeImageInfo.key
+                  : '--'}
+              </strong>
+            </span>
+            {' · '}
+            <span>
+              Dự phòng pixel:{' '}
+              <strong className="text-[var(--text-primary)]">
+                {memeDiag.perPose.filter((p) => p.usingFallbackPixel).length === 0
+                  ? 'Không có'
+                  : memeDiag.perPose
+                      .filter((p) => p.usingFallbackPixel)
+                      .map((p) => `P${p.poseId}`)
+                      .join(', ')}
+              </strong>
+            </span>
+            {' · '}
+            <span>
+              Ảnh lỗi:{' '}
+              <strong
+                className={
+                  memeDiag.failedKeys.length === 0
+                    ? 'text-[var(--accent-success)]'
+                    : 'text-[var(--accent-danger)]'
+                }
+              >
+                {memeDiag.failedKeys.length === 0
+                  ? 'Không có'
+                  : memeDiag.failedKeys.join(', ')}
+              </strong>
+            </span>
+          </div>
+        </div>
+      )}
       {!snapshot ? (
         <p className="text-xs text-[var(--text-secondary)]">
           Đang chờ khung hình nhận diện...

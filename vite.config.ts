@@ -28,7 +28,7 @@ export default defineConfig(({ command }) => {
       react(),
       tailwindcss(),
       viteSingleFile(),
-      // Copies optional public/pose-dataset.json and src/assets into dist/ if present
+      // Copies optional public/pose-dataset.json into dist/ if present
       {
         name: 'copy-optional-assets',
         apply: 'build',
@@ -40,11 +40,6 @@ export default defineConfig(({ command }) => {
           const datasetSrc = path.resolve(__dirname, 'public/pose-dataset.json');
           if (fs.existsSync(distDir) && fs.existsSync(datasetSrc)) {
             fs.copyFileSync(datasetSrc, path.join(distDir, 'pose-dataset.json'));
-          }
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
         },
       },

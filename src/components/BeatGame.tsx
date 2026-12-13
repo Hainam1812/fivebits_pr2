@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BEAT_CONFIG, MEMES, resolveMemeAccent } from '../config';
+import { BEAT_CONFIG, MEME_IMAGE_CONFIG, MEMES, resolveMemeAccent } from '../config';
 import { useFullscreen } from '../hooks/useFullscreen';
 import type { PoseEngineHookState } from '../hooks/usePoseEngine';
 import { AudioClock, unlockSharedAudioContext } from '../lib/audioClock';
@@ -23,6 +23,7 @@ import {
 import {
   createBeatParticlePool,
   drawBeatTrackFrame,
+  getBeatNoteInnerSize,
   getHealthIconDataUrls,
   getTrackGeometry,
   spawnBeatParticles,
@@ -30,7 +31,18 @@ import {
   type TrackNoteRenderItem,
 } from '../lib/beatSprites';
 import { chiptune } from '../lib/chiptune';
-import { getMemeVariantAt, pickRandomMemeVariant } from '../lib/memeAssets';
+import {
+  buildNoteImageBitmap,
+  decodeMemeImage,
+  getDecodedMemeElement,
+  getEntryByKey,
+  getResolvedSrc,
+  getSessionEntries,
+  markMemeImageFailed,
+  pickImage,
+  prepareSession,
+  release as releaseMemeImages,
+} from '../lib/memeImages';
 import { poseEngine } from '../lib/poseEngine';
 import { sfx } from '../lib/sfx';
 import {
@@ -49,7 +61,6 @@ import type {
   BeatRank,
   BeatResultSummary,
   BeatSettings,
-  MemeImageVariant,
   PoseEngineSnapshot,
   PoseId,
 } from '../types';
@@ -58,7 +69,6 @@ import { BeatDebugBox } from './BeatDebugBox';
 import { type BeatSceneDescriptor, BeatStageScene } from './BeatStageScene';
 import { BeatTvRoom } from './BeatTvRoom';
 import { FullscreenButton } from './FullscreenButton';
-import { MemeImg } from './MemeImg';
 import { PixelButton } from './PixelButton';
 import {
   PixelPauseIcon,
@@ -129,12 +139,133 @@ interface BeatHudState {
   detectedPct: number;
   nextNotePose: PoseId | null;
   nextNoteEtaMs: number | null;
+  nextNoteImageKey: string | null;
   fps: number;
   droppedPct: number;
   driftMs: number;
   estPoseLatencyMs: number;
   meanHitOffsetMs: number | null;
 }
+
+interface BeatPoseMemeImgProps {
+  imageKey: string | null;
+  poseId?: PoseId | null;
+  fallbackSrc: string;
+  alt: string;
+}
+
+const BeatPoseMemeImg: React.FC<BeatPoseMemeImgProps> = React.memo(
+  ({ imageKey, poseId = null, fallbackSrc, alt }) => {
+    const [display, setDisplay] = useState<{
+      src: string;
+      key: string;
+      isFallback: boolean;
+    }>(() => ({
+      src: fallbackSrc,
+      key: fallbackSrc,
+      isFallback: true,
+    }));
+    const lastKeyRef = useRef<string | null>(null);
+
+    // Nếu ảnh theo imageKey đã decode sẵn trong pool, lấy đồng bộ để đổi không bị trễ 1 khung
+    let syncVisual: { src: string; key: string; isFallback: boolean } | null = null;
+    if (MEME_IMAGE_CONFIG.ENABLED_BEAT && imageKey) {
+      const syncEntry = getEntryByKey(imageKey);
+      if (syncEntry && getDecodedMemeElement(syncEntry.key)) {
+        const syncSrc = getResolvedSrc(syncEntry);
+        if (syncSrc) {
+          syncVisual = { src: syncSrc, key: syncEntry.key, isFallback: false };
+        }
+      }
+    }
+
+    useEffect(() => {
+      let cancelled = false;
+
+      if (!MEME_IMAGE_CONFIG.ENABLED_BEAT) {
+        lastKeyRef.current = null;
+        setDisplay({ src: fallbackSrc, key: fallbackSrc, isFallback: true });
+        return;
+      }
+
+      const resolveImage = async () => {
+        const entry = imageKey
+          ? getEntryByKey(imageKey)
+          : poseId
+            ? pickImage(poseId, { excludeKey: lastKeyRef.current })
+            : null;
+
+        if (!entry) {
+          if (!cancelled) {
+            lastKeyRef.current = null;
+            setDisplay({ src: fallbackSrc, key: fallbackSrc, isFallback: true });
+          }
+          return;
+        }
+
+        const resolvedSrc = getResolvedSrc(entry);
+        if (!resolvedSrc) {
+          markMemeImageFailed(entry.key);
+          if (!cancelled) {
+            lastKeyRef.current = null;
+            setDisplay({ src: fallbackSrc, key: fallbackSrc, isFallback: true });
+          }
+          return;
+        }
+
+        if (getDecodedMemeElement(entry.key)) {
+          if (!cancelled) {
+            lastKeyRef.current = entry.key;
+            setDisplay({ src: resolvedSrc, key: entry.key, isFallback: false });
+          }
+          return;
+        }
+
+        const ok = await decodeMemeImage(entry);
+        if (cancelled) return;
+
+        if (ok) {
+          lastKeyRef.current = entry.key;
+          setDisplay({ src: resolvedSrc, key: entry.key, isFallback: false });
+        } else {
+          lastKeyRef.current = null;
+          setDisplay({ src: fallbackSrc, key: fallbackSrc, isFallback: true });
+        }
+      };
+
+      void resolveImage();
+      return () => {
+        cancelled = true;
+      };
+    }, [imageKey, poseId, fallbackSrc]);
+
+    const active = syncVisual ?? display;
+
+    return (
+      <img
+        src={active.src}
+        alt={alt}
+        decoding="async"
+        draggable={false}
+        referrerPolicy="no-referrer"
+        onError={() => {
+          if (!active.isFallback) {
+            markMemeImageFailed(active.key);
+            lastKeyRef.current = null;
+            setDisplay({ src: fallbackSrc, key: fallbackSrc, isFallback: true });
+          }
+        }}
+        style={{
+          objectFit: 'contain',
+          imageRendering: active.isFallback
+            ? 'pixelated'
+            : MEME_IMAGE_CONFIG.IMAGE_RENDERING,
+        }}
+        className="w-full h-full select-none"
+      />
+    );
+  }
+);
 
 const RANK_COLORS: Record<BeatRank, string> = {
   S: 'text-[#ffd86a]',
@@ -249,18 +380,6 @@ export const BeatGame: React.FC<BeatGameProps> = ({
   const [highScores, setHighScores] = useState<BeatHighScoresMap>(() =>
     loadBeatHighScores()
   );
-
-  // Ảnh biến thể meme theo từng Pose (1..5) dùng cho Pose Check, HUD & Popup
-  const [beatVariants, setBeatVariants] = useState<Record<PoseId, MemeImageVariant>>(() => ({
-    1: getMemeVariantAt(getMemeByPose(1) ?? MEMES[0], 0),
-    2: getMemeVariantAt(getMemeByPose(2) ?? MEMES[0], 0),
-    3: getMemeVariantAt(getMemeByPose(3) ?? MEMES[0], 0),
-    4: getMemeVariantAt(getMemeByPose(4) ?? MEMES[0], 0),
-    5: getMemeVariantAt(getMemeByPose(5) ?? MEMES[0], 0),
-  }));
-  const beatVariantsRef = useRef(beatVariants);
-  beatVariantsRef.current = beatVariants;
-  const prevNextNotePoseRef = useRef<PoseId | null>(null);
 
   // =========================================================================
   // Trạng thái thiết kế TV Room / Theo màn / Tự do theo web mẫu
@@ -427,6 +546,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
     detectedPct: 0,
     nextNotePose: null,
     nextNoteEtaMs: null,
+    nextNoteImageKey: null,
     fps: 60,
     droppedPct: 0,
     driftMs: 0,
@@ -436,36 +556,6 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
   const [debugSnap, setDebugSnap] = useState<PoseEngineSnapshot | null>(null);
   const healthIcons = useMemo(() => getHealthIconDataUrls(theme), [theme]);
-
-  // Làm mới ảnh biến thể ngẫu nhiên khi vào Pose Check / bắt đầu bài, và xoay vòng mỗi khi đổi nốt sắp tới
-  useEffect(() => {
-    if (screenPhase === 'POSE_CHECK' || screenPhase === 'PLAYING') {
-      setBeatVariants((prev) => {
-        const next = { ...prev };
-        for (const m of MEMES) {
-          if (m.images.length > 1) {
-            next[m.poseId] = pickRandomMemeVariant(m, prev[m.poseId]?.url);
-          }
-        }
-        return next;
-      });
-    }
-  }, [screenPhase]);
-
-  useEffect(() => {
-    const nextPose = hud.nextNotePose;
-    if (nextPose === prevNextNotePoseRef.current) return;
-    prevNextNotePoseRef.current = nextPose;
-    if (!nextPose) return;
-
-    const meme = getMemeByPose(nextPose);
-    if (!meme || meme.images.length <= 1) return;
-
-    setBeatVariants((prev) => ({
-      ...prev,
-      [nextPose]: pickRandomMemeVariant(meme, prev[nextPose]?.url),
-    }));
-  }, [hud.nextNotePose]);
 
   // Bounce nhẹ cho nhân vật trên sân khấu (cập nhật <= 12Hz cùng HUD)
   const [stageBounce, setStageBounce] = useState({ player: false, bot: false });
@@ -521,6 +611,14 @@ export const BeatGame: React.FC<BeatGameProps> = ({
   const shakeTimerRef = useRef<number | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const staticRafRef = useRef<number | null>(null);
+
+  // Ảnh meme cho từng nốt Beat (Map song song theo chỉ số nốt + cache ImageBitmap đã thu đúng kích thước)
+  const noteImageKeysRef = useRef<Map<number, string>>(new Map());
+  const noteBitmapsRef = useRef<Map<string, ImageBitmap>>(new Map());
+  const bitmapGenRef = useRef(0);
+  const bitmapRebuildTimerRef = useRef<number | null>(null);
+  const lastBitmapTargetPxRef = useRef(0);
+  const sessionPreparedRef = useRef(false);
 
   const clearStageTimers = useCallback(() => {
     for (const id of stageTimersRef.current) {
@@ -795,12 +893,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
   // Popup GPU & Rung màn hình
   // =========================================================================
   const triggerPopup = useCallback(
-    (
-      title: string,
-      sub: string,
-      color: string,
-      wrongPoseVariant?: { url: string; fallbackUrl: string; isPixelArt: boolean }
-    ) => {
+    (title: string, sub: string, color: string, wrongPoseImgSrc?: string) => {
       const box = popupBoxRef.current;
       const tEl = popupTitleRef.current;
       const sEl = popupSubRef.current;
@@ -812,21 +905,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       sEl.textContent = sub;
 
       if (iEl) {
-        if (wrongPoseVariant?.url) {
-          iEl.onerror = () => {
-            iEl.onerror = null;
-            iEl.src = wrongPoseVariant.fallbackUrl;
-            iEl.classList.add('pixelated');
-          };
-          iEl.src = wrongPoseVariant.url;
-          if (wrongPoseVariant.isPixelArt) {
-            iEl.classList.add('pixelated');
-          } else {
-            iEl.classList.remove('pixelated');
-          }
+        if (wrongPoseImgSrc) {
+          iEl.src = wrongPoseImgSrc;
           iEl.style.display = 'block';
         } else {
-          iEl.onerror = null;
           iEl.style.display = 'none';
         }
       }
@@ -999,20 +1081,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
           ? testPoseRef.current
           : (latestSnapRef.current?.stable ?? latestSnapRef.current?.bestId ?? null);
         const seenMeme = seenPose && seenPose !== note.pose ? getMemeByPose(seenPose) : null;
-        const seenVariant = seenMeme
-          ? beatVariantsRef.current[seenMeme.poseId] ?? getMemeVariantAt(seenMeme, 0)
-          : null;
         triggerPopup(
           'WRONG MEME!',
           seenMeme ? `Thấy: ${seenMeme.label}` : 'Chưa đúng pose!',
           '#ff5a6a',
-          seenMeme && seenVariant
-            ? {
-                url: seenVariant.url,
-                fallbackUrl: seenMeme.fallbackImage,
-                isPixelArt: seenVariant.isFallbackPixel,
-              }
-            : undefined
+          seenMeme?.image
         );
       } else {
         note.missed = true;
@@ -1244,6 +1317,25 @@ export const BeatGame: React.FC<BeatGameProps> = ({
     lastNoteTimeMsRef.current =
       builtNotes.length > 0 ? builtNotes[builtNotes.length - 1].timeMs : totalMs;
 
+    // Gán ảnh meme ngẫu nhiên cho từng nốt (độc lập RNG game, lưu trong Map song song theo chỉ số nốt)
+    const nextNoteKeys = new Map<number, string>();
+    if (MEME_IMAGE_CONFIG.ENABLED_BEAT) {
+      if (!sessionPreparedRef.current) {
+        sessionPreparedRef.current = true;
+        void prepareSession([1, 2, 3, 4, 5]);
+      }
+      const lastKeyByPose: Partial<Record<PoseId, string>> = {};
+      for (let idx = 0; idx < builtNotes.length; idx++) {
+        const pid = builtNotes[idx].pose;
+        const picked = pickImage(pid, { excludeKey: lastKeyByPose[pid] ?? null });
+        if (picked) {
+          nextNoteKeys.set(idx, picked.key);
+          lastKeyByPose[pid] = picked.key;
+        }
+      }
+    }
+    noteImageKeysRef.current = nextNoteKeys;
+
     scoreRef.current = 0;
     comboRef.current = 0;
     maxComboRef.current = 0;
@@ -1286,6 +1378,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       detectedPct: 0,
       nextNotePose: builtNotes[0]?.pose ?? null,
       nextNoteEtaMs: null,
+      nextNoteImageKey: builtNotes[0] ? (nextNoteKeys.get(0) ?? null) : null,
       fps: 60,
       droppedPct: 0,
       driftMs: 0,
@@ -1594,6 +1687,8 @@ export const BeatGame: React.FC<BeatGameProps> = ({
             particles: particlesRef.current,
             reducedMotion: reducedMotionRef.current,
             transparentBg: true,
+            noteImageKeys: noteImageKeysRef.current,
+            noteBitmaps: noteBitmapsRef.current,
           });
         }
       }
@@ -1603,11 +1698,15 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
         let nextPose: PoseId | null = null;
         let nextEta: number | null = null;
+        let nextImageKey: string | null = null;
         for (let i = 0; i < notes.length; i++) {
           const n = notes[i];
           if (!n.judged && !n.pending && n.timeMs >= songTimeMs - badWin) {
             nextPose = n.pose;
             nextEta = Math.max(0, Math.round(n.timeMs - songTimeMs));
+            nextImageKey = MEME_IMAGE_CONFIG.ENABLED_BEAT
+              ? (noteImageKeysRef.current.get(n.id) ?? null)
+              : null;
             break;
           }
         }
@@ -1647,6 +1746,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
           detectedPct,
           nextNotePose: nextPose,
           nextNoteEtaMs: nextEta,
+          nextNoteImageKey: nextImageKey,
           fps: measuredFps,
           droppedPct: measuredDroppedPct,
           driftMs: clock.getClockDriftMs(),
@@ -1784,6 +1884,146 @@ export const BeatGame: React.FC<BeatGameProps> = ({
   ]);
 
   // Cleanup khi unmount
+  const closeNoteBitmaps = useCallback(() => {
+    bitmapGenRef.current += 1;
+    if (bitmapRebuildTimerRef.current !== null) {
+      window.clearTimeout(bitmapRebuildTimerRef.current);
+      bitmapRebuildTimerRef.current = null;
+    }
+    for (const bmp of noteBitmapsRef.current.values()) {
+      try {
+        bmp.close();
+      } catch {
+        // ignore close errors
+      }
+    }
+    noteBitmapsRef.current.clear();
+    lastBitmapTargetPxRef.current = 0;
+  }, []);
+
+  const rebuildNoteBitmaps = useCallback(async () => {
+    if (!MEME_IMAGE_CONFIG.ENABLED_BEAT || screenPhaseRef.current === 'TITLE') {
+      return;
+    }
+
+    const internalW = BEAT_CONFIG.TRACK_LOGICAL_WIDTH * BEAT_CONFIG.CANVAS_SCALE;
+    const internalH = BEAT_CONFIG.TRACK_LOGICAL_HEIGHT * BEAT_CONFIG.CANVAS_SCALE;
+    const { tileSize } = getTrackGeometry(
+      activeChartRef.current.lanes.length,
+      beatSettingsRef.current.scrollDir,
+      internalW,
+      internalH
+    );
+    const innerInternal = getBeatNoteInnerSize(tileSize);
+    const dpr =
+      typeof window !== 'undefined' ? Math.min(3, window.devicePixelRatio || 1) : 1;
+    const displayPx = Math.round(
+      innerInternal * (364 / internalW) * stageScale * dpr
+    );
+    const targetBoxPx = Math.min(256, Math.max(innerInternal, displayPx));
+
+    const entries = getSessionEntries([1, 2, 3, 4, 5]);
+    if (entries.length === 0) return;
+
+    if (
+      lastBitmapTargetPxRef.current === targetBoxPx &&
+      noteBitmapsRef.current.size >= entries.length
+    ) {
+      return;
+    }
+
+    const gen = ++bitmapGenRef.current;
+    const built = await Promise.all(
+      entries.map(async (entry) => ({
+        key: entry.key,
+        bitmap: await buildNoteImageBitmap(entry, targetBoxPx, MEME_IMAGE_CONFIG.NOTE_FIT),
+      }))
+    );
+
+    if (gen !== bitmapGenRef.current) {
+      for (const item of built) {
+        if (item.bitmap) {
+          try {
+            item.bitmap.close();
+          } catch {
+            // ignore
+          }
+        }
+      }
+      return;
+    }
+
+    const nextMap = new Map<string, ImageBitmap>();
+    for (const item of built) {
+      if (item.bitmap) {
+        nextMap.set(item.key, item.bitmap);
+      }
+    }
+
+    const prevMap = noteBitmapsRef.current;
+    noteBitmapsRef.current = nextMap;
+    lastBitmapTargetPxRef.current = targetBoxPx;
+
+    for (const oldBmp of prevMap.values()) {
+      try {
+        oldBmp.close();
+      } catch {
+        // ignore
+      }
+    }
+  }, [stageScale]);
+
+  // Nạp trước pool ảnh meme ở màn SELECT / POSE_CHECK / đếm nhịp để không trễ khi bắt đầu nhạc
+  useEffect(() => {
+    if (!MEME_IMAGE_CONFIG.ENABLED_BEAT) return;
+    if (screenPhase === 'TITLE') {
+      closeNoteBitmaps();
+      return;
+    }
+
+    let cancelled = false;
+    const ensurePreparedAndBuilt = async () => {
+      if (!sessionPreparedRef.current) {
+        sessionPreparedRef.current = true;
+        await prepareSession([1, 2, 3, 4, 5]);
+      }
+      if (!cancelled && screenPhaseRef.current !== 'TITLE') {
+        await rebuildNoteBitmaps();
+      }
+    };
+
+    void ensurePreparedAndBuilt();
+    return () => {
+      cancelled = true;
+    };
+  }, [screenPhase, closeNoteBitmaps, rebuildNoteBitmaps]);
+
+  // Dựng lại bitmap (debounce) khi đổi kích thước canvas / fullscreen / số làn
+  useEffect(() => {
+    if (!MEME_IMAGE_CONFIG.ENABLED_BEAT || screenPhase === 'TITLE') return;
+    if (bitmapRebuildTimerRef.current !== null) {
+      window.clearTimeout(bitmapRebuildTimerRef.current);
+    }
+    bitmapRebuildTimerRef.current = window.setTimeout(() => {
+      bitmapRebuildTimerRef.current = null;
+      void rebuildNoteBitmaps();
+    }, 160);
+
+    return () => {
+      if (bitmapRebuildTimerRef.current !== null) {
+        window.clearTimeout(bitmapRebuildTimerRef.current);
+        bitmapRebuildTimerRef.current = null;
+      }
+    };
+  }, [
+    stageScale,
+    isFullscreen,
+    isPseudoFullscreen,
+    activeChart.lanes.length,
+    screenPhase,
+    rebuildNoteBitmaps,
+  ]);
+
   useEffect(() => {
     return () => {
       clearStageTimers();
@@ -1792,10 +2032,13 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
       audioClockRef.current?.stop();
       releaseBeatCameraAndRestoreEngine();
+      closeNoteBitmaps();
+      releaseMemeImages();
+      sessionPreparedRef.current = false;
       revokeAllBeatAssetUrls();
       onActivePlayChange?.(false);
     };
-  }, [clearStageTimers, releaseBeatCameraAndRestoreEngine, onActivePlayChange]);
+  }, [clearStageTimers, closeNoteBitmaps, releaseBeatCameraAndRestoreEngine, onActivePlayChange]);
 
   const handleBackToSelect = useCallback(() => {
     clearStageTimers();
@@ -1986,10 +2229,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     CHẾ ĐỘ THỬ (PHÍM 1–5)
                   </span>
                   {seenMeme && (
-                    <MemeImg
-                      meme={seenMeme}
-                      variant={beatVariants[seenMeme.poseId]}
-                      className="w-16 h-16 object-contain"
+                    <img
+                      src={seenMeme.image}
+                      alt={seenMeme.label}
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-16 pixelated"
                     />
                   )}
                   <span className="font-body text-xs text-[var(--text-secondary)]">
@@ -2011,11 +2255,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                 ĐANG THẤY: {seenMeme ? `${seenMeme.label} (${seenPct}%)` : 'Chưa khớp pose'}
               </span>
               {seenMeme && (
-                <MemeImg
-                  meme={seenMeme}
-                  variant={beatVariants[seenMeme.poseId]}
+                <img
+                  src={seenMeme.image}
                   alt=""
-                  className="w-5 h-5 object-contain shrink-0"
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 pixelated shrink-0"
                 />
               )}
             </div>
@@ -2074,10 +2318,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       borderColor: isSeeing ? accent.border : 'var(--border-subtle)',
                     }}
                   >
-                    <MemeImg
-                      meme={m}
-                      variant={beatVariants[m.poseId]}
-                      className="w-11 h-11 object-contain shrink-0"
+                    <img
+                      src={m.image}
+                      alt={m.label}
+                      referrerPolicy="no-referrer"
+                      className="w-11 h-11 pixelated shrink-0"
                     />
                     <div className="flex flex-col min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
@@ -2422,11 +2667,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                             ].join(' ')}
                           >
                             {meme && (
-                              <MemeImg
-                                meme={meme}
-                                variant={beatVariants[meme.poseId]}
+                              <img
+                                src={meme.image}
                                 alt=""
-                                className="w-4 h-4 object-contain"
+                                referrerPolicy="no-referrer"
+                                className="w-4 h-4 pixelated"
                               />
                             )}
                             <span>{pid}</span>
@@ -2460,7 +2705,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                             alt=""
                             referrerPolicy="no-referrer"
                             style={{ display: 'none' }}
-                            className="w-7 h-7 object-contain"
+                            className="w-7 h-7 pixelated"
                           />
                           <div className="flex flex-col items-center">
                             <span
@@ -2542,7 +2787,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
                   {/* GÓC TRÊN PHẢI: Camera 4:3 + ĐANG THẤY + TIẾP THEO */}
                   <div
-                    className="pointer-events-auto absolute top-[72px] right-[16px] w-[246px] p-2.5 border-[3px] border-[#3a2c6a] flex flex-col gap-2"
+                    className="pointer-events-auto absolute top-[72px] right-[16px] w-[264px] p-2.5 border-[3px] border-[#3a2c6a] flex flex-col gap-2"
                     style={{
                       background: 'rgba(16, 10, 34, 0.88)',
                       boxShadow: '4px 4px 0 #05030c',
@@ -2574,12 +2819,14 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center p-2 gap-1.5">
                           {seenMeme && (
-                            <MemeImg
-                              meme={seenMeme}
-                              variant={beatVariants[seenMeme.poseId]}
-                              alt=""
-                              className="w-12 h-12 object-contain"
-                            />
+                            <div className="w-[96px] h-[96px] flex items-center justify-center p-1 bg-[#0b0718] border border-[#3a2c6a] overflow-hidden">
+                              <BeatPoseMemeImg
+                                imageKey={null}
+                                poseId={seenMeme.poseId}
+                                fallbackSrc={seenMeme.image}
+                                alt=""
+                              />
+                            </div>
                           )}
                           <div className="flex gap-1">
                             {activeChart.lanes.map((pid) => (
@@ -2620,29 +2867,40 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       {seenMeme ? `${seenMeme.label} (${hud.detectedPct}%)` : 'Chưa khớp'}
                     </div>
 
-                    {/* Thẻ TIẾP THEO */}
-                    <div className="p-2 bg-[#1a1036] border-2 border-[#2e2456] flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {upcomingMeme && (
-                          <MemeImg
-                            meme={upcomingMeme}
-                            variant={beatVariants[upcomingMeme.poseId]}
-                            className="w-9 h-9 object-contain shrink-0 bg-[#0b0718] p-0.5 border border-[#3a2c6a]"
-                          />
-                        )}
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-[10px] font-bold text-[#8ae8ff]">TIẾP THEO</span>
-                          <span className="text-xs font-extrabold text-white truncate">
-                            {upcomingMeme
-                              ? `Pose ${upcomingMeme.poseId}: ${upcomingMeme.label}`
-                              : 'Chuẩn bị...'}
-                          </span>
-                        </div>
+                    {/* Thẻ TIẾP THEO (khung ảnh phóng to tương đương Meme Bird) */}
+                    <div className="p-2.5 bg-[#1a1036] border-2 border-[#2e2456] flex flex-col items-center gap-2">
+                      <div className="w-full flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#8ae8ff] tracking-wide">
+                          TIẾP THEO
+                        </span>
+                        <span className="font-numeric text-xs font-bold text-[#ffd86a] shrink-0">
+                          {hud.nextNoteEtaMs !== null
+                            ? `${(hud.nextNoteEtaMs / 1000).toFixed(1)}s`
+                            : '--'}
+                        </span>
                       </div>
-                      <span className="font-numeric text-xs font-bold text-[#ffd86a] shrink-0">
-                        {hud.nextNoteEtaMs !== null
-                          ? `${(hud.nextNoteEtaMs / 1000).toFixed(1)}s`
-                          : '--'}
+                      <div
+                        style={{
+                          width: `${Math.round(88 * MEME_IMAGE_CONFIG.BIRD_CARD_SCALE)}px`,
+                          height: `${Math.round(88 * MEME_IMAGE_CONFIG.BIRD_CARD_SCALE)}px`,
+                        }}
+                        className="shrink-0 flex items-center justify-center p-1.5 bg-[#0b0718] border-2 border-[#3a2c6a] overflow-hidden"
+                      >
+                        {upcomingMeme ? (
+                          <BeatPoseMemeImg
+                            imageKey={hud.nextNoteImageKey}
+                            poseId={upcomingMeme.poseId}
+                            fallbackSrc={upcomingMeme.image}
+                            alt={upcomingMeme.label}
+                          />
+                        ) : (
+                          <span className="font-numeric text-xs text-[#64748b]">--</span>
+                        )}
+                      </div>
+                      <span className="w-full text-center text-xs font-extrabold text-white leading-snug line-clamp-2 min-h-[2rem] flex items-center justify-center">
+                        {upcomingMeme
+                          ? `Pose ${upcomingMeme.poseId}: ${upcomingMeme.label}`
+                          : 'Chuẩn bị...'}
                       </span>
                     </div>
                   </div>

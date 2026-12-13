@@ -399,3 +399,48 @@ export const PixelMusicIcon: React.FC<IconProps> = ({ size = 20, className = '' 
   </svg>
 );
 
+export const PixelPoseTestIcon: React.FC<IconProps> = ({ size = 20, className = '' }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    shapeRendering="crispEdges"
+    className={`pixelated shrink-0 ${className}`}
+    aria-hidden="true"
+  >
+    <rect x="1" y="1" width="4" height="2" fill="currentColor" />
+    <rect x="1" y="1" width="2" height="4" fill="currentColor" />
+    <rect x="11" y="1" width="4" height="2" fill="currentColor" />
+    <rect x="13" y="1" width="2" height="4" fill="currentColor" />
+    <rect x="1" y="13" width="4" height="2" fill="currentColor" />
+    <rect x="1" y="11" width="2" height="4" fill="currentColor" />
+    <rect x="11" y="13" width="4" height="2" fill="currentColor" />
+    <rect x="13" y="11" width="2" height="4" fill="currentColor" />
+    <rect x="5" y="4" width="6" height="6" fill="currentColor" />
+    <rect x="6" y="5" width="1" height="2" fill="#070A15" />
+    <rect x="9" y="5" width="1" height="2" fill="#070A15" />
+    <rect x="6" y="8" width="4" height="1" fill="#070A15" />
+    <rect x="4" y="11" width="8" height="2" fill="#34D3A0" />
+  </svg>
+);
+
+export const PixelUploadIcon: React.FC<IconProps> = ({ size = 18, className = '' }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    shapeRendering="crispEdges"
+    className={`pixelated shrink-0 ${className}`}
+    aria-hidden="true"
+  >
+    <rect x="7" y="2" width="2" height="8" fill="currentColor" />
+    <rect x="5" y="4" width="2" height="2" fill="currentColor" />
+    <rect x="9" y="4" width="2" height="2" fill="currentColor" />
+    <rect x="3" y="6" width="2" height="1" fill="currentColor" />
+    <rect x="11" y="6" width="2" height="1" fill="currentColor" />
+    <rect x="2" y="11" width="2" height="3" fill="currentColor" />
+    <rect x="12" y="11" width="2" height="3" fill="currentColor" />
+    <rect x="2" y="12" width="12" height="2" fill="currentColor" />
+  </svg>
+);
+
