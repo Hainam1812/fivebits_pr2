@@ -8,6 +8,7 @@ import {
 } from '../config';
 import { useCountdown } from '../hooks/useCountdown';
 import type { PoseEngineHookState } from '../hooks/usePoseEngine';
+import { getMemeVariantAt, getMemeVariants } from '../lib/memeAssets';
 import { PD, poseEngine, thrOf } from '../lib/poseEngine';
 import { sfx } from '../lib/sfx';
 import type {
@@ -17,6 +18,7 @@ import type {
   MemeItem,
   PoseEngineSnapshot,
 } from '../types';
+import { MemeImg } from './MemeImg';
 import { PixelBar } from './PixelBar';
 import { PixelButton } from './PixelButton';
 import { PixelCameraIcon, PixelWarningIcon } from './PixelIcons';
@@ -34,6 +36,8 @@ const HUD_THROTTLE_MS = 84; // <= 12Hz
 
 interface GameScreenProps {
   meme: MemeItem;
+  variantIndex?: number;
+  onChangeVariant?: (nextIndex: number) => void;
   modelState: PoseEngineHookState;
   debugMode: boolean;
   onWin: (memeId: string, elapsedSeconds: number) => void;
@@ -58,12 +62,29 @@ interface HudValues {
 
 export const GameScreen: React.FC<GameScreenProps> = ({
   meme,
+  variantIndex = 0,
+  onChangeVariant,
   modelState,
   debugMode,
   onWin,
   onChangeMeme,
 }) => {
   const { theme } = useTheme();
+  const [localVariantIdx, setLocalVariantIdx] = useState(variantIndex);
+  useEffect(() => {
+    setLocalVariantIdx(variantIndex);
+  }, [variantIndex, meme.id]);
+
+  const variants = getMemeVariants(meme);
+  const safeVariantIndex = ((localVariantIdx % variants.length) + variants.length) % variants.length;
+  const activeVariant = getMemeVariantAt(meme, safeVariantIndex);
+  const stepGameVariant = (delta: number) => {
+    if (variants.length <= 1) return;
+    sfx.playClick();
+    const nextIdx = (safeVariantIndex + delta + variants.length) % variants.length;
+    setLocalVariantIdx(nextIdx);
+    onChangeVariant?.(nextIdx);
+  };
   const [roundKey, setRoundKey] = useState(0);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<CameraErrorCode>(null);
@@ -565,12 +586,36 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </div>
 
             <div className="w-full aspect-square max-w-[300px] mx-auto bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-card)-4px)] p-4 flex items-center justify-center">
-              <img
-                src={meme.image}
-                alt={meme.label}
-                className="w-full h-full object-contain pixelated"
+              <MemeImg
+                meme={meme}
+                variant={activeVariant}
+                className="w-full h-full object-contain"
               />
             </div>
+
+            {variants.length > 1 && (
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => stepGameVariant(-1)}
+                  aria-label="Ảnh mẫu trước"
+                  className="min-w-[44px] min-h-[44px] px-3 flex items-center justify-center rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] font-numeric text-xs cursor-pointer hover:border-[var(--accent-info)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]"
+                >
+                  ‹
+                </button>
+                <span className="font-numeric text-xs text-[var(--text-secondary)] tabular-nums">
+                  Ảnh {safeVariantIndex + 1}/{variants.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => stepGameVariant(1)}
+                  aria-label="Đổi ảnh mẫu tiếp theo"
+                  className="min-w-[44px] min-h-[44px] px-3 flex items-center justify-center rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] font-numeric text-xs cursor-pointer hover:border-[var(--accent-info)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]"
+                >
+                  ›
+                </button>
+              </div>
+            )}
 
             <div className="text-center">
               <h2 className="font-display font-bold text-lg sm:text-2xl text-[var(--accent-primary)] mb-1">

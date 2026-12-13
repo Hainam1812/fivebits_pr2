@@ -5,11 +5,13 @@ import { useFullscreen } from '../hooks/useFullscreen';
 import { usePoseControl } from '../hooks/usePoseControl';
 import type { PoseEngineHookState } from '../hooks/usePoseEngine';
 import { sfx } from '../lib/sfx';
+import { pickRandomMemeVariant } from '../lib/memeAssets';
 import { loadBirdHighScore, saveBirdHighScore } from '../lib/storage';
-import type { BirdControlMode, BirdGamePhase, MemeItem } from '../types';
+import type { BirdControlMode, BirdGamePhase, MemeImageVariant, MemeItem } from '../types';
 import { CameraBox } from './CameraBox';
 import { FullscreenButton } from './FullscreenButton';
 import { MemeCard } from './MemeCard';
+import { MemeImg } from './MemeImg';
 import { PixelBar } from './PixelBar';
 import { PixelButton } from './PixelButton';
 import {
@@ -70,10 +72,15 @@ export const BirdGame: React.FC<BirdGameProps> = ({
   const [targetMeme, setTargetMeme] = useState<MemeItem>(() =>
     pickRandomMeme(MEMES)
   );
+  const [targetVariant, setTargetVariant] = useState<MemeImageVariant>(() =>
+    pickRandomMemeVariant(targetMeme)
+  );
   const [memeChangeSeq, setMemeChangeSeq] = useState(0);
 
   const targetMemeRef = useRef<MemeItem>(targetMeme);
   targetMemeRef.current = targetMeme;
+  const targetVariantRef = useRef<MemeImageVariant>(targetVariant);
+  targetVariantRef.current = targetVariant;
   const activePoolRef = useRef<MemeItem[]>(activeMemePool);
   activePoolRef.current = activeMemePool;
 
@@ -112,18 +119,22 @@ export const BirdGame: React.FC<BirdGameProps> = ({
   const resetForMemeChangeRef = useRef(pose.resetForMemeChange);
   resetForMemeChangeRef.current = pose.resetForMemeChange;
 
-  // Đổi pose CHỈ khi vượt qua 1 cột (onPillarPassed), khác pose hiện tại
+  // Đổi pose & ảnh meme khi vượt qua 1 cột (onPillarPassed)
   const handlePillarPassed = useCallback((_newScore: number) => {
     const pool = activePoolRef.current;
-    let nextPoseId = targetMemeRef.current.poseId;
-    if (pool.length > 1) {
-      const next = pickRandomMeme(pool, targetMemeRef.current.id);
-      targetMemeRef.current = next;
-      nextPoseId = next.poseId;
-      setTargetMeme(next);
+    const prevMeme = targetMemeRef.current;
+    const prevVariantUrl = targetVariantRef.current.url;
+    const next =
+      pool.length > 1 ? pickRandomMeme(pool, prevMeme.id) : prevMeme;
+    const nextVariant = pickRandomMemeVariant(next, prevVariantUrl);
+    targetMemeRef.current = next;
+    targetVariantRef.current = nextVariant;
+    setTargetMeme(next);
+    setTargetVariant(nextVariant);
+    if (next.id !== prevMeme.id || nextVariant.url !== prevVariantUrl) {
       setMemeChangeSeq((seq) => seq + 1);
     }
-    resetForMemeChangeRef.current(nextPoseId);
+    resetForMemeChangeRef.current(next.poseId);
   }, []);
 
   const handlePhaseChange = useCallback(
@@ -214,8 +225,11 @@ export const BirdGame: React.FC<BirdGameProps> = ({
       return;
     }
     const firstMeme = pickRandomMeme(activePoolRef.current);
+    const firstVariant = pickRandomMemeVariant(firstMeme);
     targetMemeRef.current = firstMeme;
+    targetVariantRef.current = firstVariant;
     setTargetMeme(firstMeme);
+    setTargetVariant(firstVariant);
     setMemeChangeSeq((seq) => seq + 1);
     setIsNewBest(false);
     setManualFlap(false);
@@ -245,7 +259,11 @@ export const BirdGame: React.FC<BirdGameProps> = ({
         if (targetMeme.id === id) {
           const nextPool = MEMES.filter((m) => next.includes(m.id));
           const replacement = pickRandomMeme(nextPool);
+          const nextVariant = pickRandomMemeVariant(replacement);
+          targetMemeRef.current = replacement;
+          targetVariantRef.current = nextVariant;
           setTargetMeme(replacement);
+          setTargetVariant(nextVariant);
           setMemeChangeSeq((s) => s + 1);
         }
         return next;
@@ -509,6 +527,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                 />
                 <MemeCard
                   meme={targetMeme}
+                  variant={targetVariant}
                   memeChangeSeq={memeChangeSeq}
                   similarity={pose.similarity}
                   threshold={modelState.settings.threshold}
@@ -681,10 +700,10 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                               : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)] opacity-60',
                           ].join(' ')}
                         >
-                          <img
-                            src={m.image}
+                          <MemeImg
+                            meme={m}
                             alt=""
-                            className="w-4 h-4 object-contain pixelated"
+                            className="w-4 h-4 object-contain"
                           />
                           <span>Pose {m.poseId}</span>
                         </button>

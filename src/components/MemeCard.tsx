@@ -1,11 +1,13 @@
 import React from 'react';
 import { POSE_CONFIG } from '../config';
 import { PD } from '../lib/poseEngine';
-import type { BirdControlMode, MemeItem } from '../types';
+import type { BirdControlMode, MemeImageVariant, MemeItem } from '../types';
+import { MemeImg } from './MemeImg';
 import { useTheme } from './ThemeProvider';
 
 interface MemeCardProps {
   meme: MemeItem;
+  variant?: MemeImageVariant | null;
   memeChangeSeq: number;
   similarity: number;
   threshold?: number;
@@ -23,6 +25,7 @@ interface MemeCardProps {
 
 export const MemeCard: React.FC<MemeCardProps> = React.memo(({
   meme,
+  variant,
   memeChangeSeq,
   similarity,
   threshold = POSE_CONFIG.THRESHOLD,
@@ -98,10 +101,10 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
               : 'border border-[rgba(148,163,255,0.28)] rounded-[10px]',
           ].join(' ')}
         >
-          <img
-            src={meme.image}
-            alt={meme.label}
-            className="w-full h-full object-contain pixelated"
+          <MemeImg
+            meme={meme}
+            variant={variant}
+            className="w-full h-full object-contain"
           />
         </div>
         <div className="min-w-0 flex-1">

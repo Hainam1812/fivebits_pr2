@@ -30,6 +30,7 @@ import {
   type TrackNoteRenderItem,
 } from '../lib/beatSprites';
 import { chiptune } from '../lib/chiptune';
+import { getMemeVariantAt, pickRandomMemeVariant } from '../lib/memeAssets';
 import { poseEngine } from '../lib/poseEngine';
 import { sfx } from '../lib/sfx';
 import {
@@ -48,6 +49,7 @@ import type {
   BeatRank,
   BeatResultSummary,
   BeatSettings,
+  MemeImageVariant,
   PoseEngineSnapshot,
   PoseId,
 } from '../types';
@@ -56,6 +58,7 @@ import { BeatDebugBox } from './BeatDebugBox';
 import { type BeatSceneDescriptor, BeatStageScene } from './BeatStageScene';
 import { BeatTvRoom } from './BeatTvRoom';
 import { FullscreenButton } from './FullscreenButton';
+import { MemeImg } from './MemeImg';
 import { PixelButton } from './PixelButton';
 import {
   PixelPauseIcon,
@@ -247,6 +250,18 @@ export const BeatGame: React.FC<BeatGameProps> = ({
     loadBeatHighScores()
   );
 
+  // Ảnh biến thể meme theo từng Pose (1..5) dùng cho Pose Check, HUD & Popup
+  const [beatVariants, setBeatVariants] = useState<Record<PoseId, MemeImageVariant>>(() => ({
+    1: getMemeVariantAt(getMemeByPose(1) ?? MEMES[0], 0),
+    2: getMemeVariantAt(getMemeByPose(2) ?? MEMES[0], 0),
+    3: getMemeVariantAt(getMemeByPose(3) ?? MEMES[0], 0),
+    4: getMemeVariantAt(getMemeByPose(4) ?? MEMES[0], 0),
+    5: getMemeVariantAt(getMemeByPose(5) ?? MEMES[0], 0),
+  }));
+  const beatVariantsRef = useRef(beatVariants);
+  beatVariantsRef.current = beatVariants;
+  const prevNextNotePoseRef = useRef<PoseId | null>(null);
+
   // =========================================================================
   // Trạng thái thiết kế TV Room / Theo màn / Tự do theo web mẫu
   // =========================================================================
@@ -421,6 +436,36 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
   const [debugSnap, setDebugSnap] = useState<PoseEngineSnapshot | null>(null);
   const healthIcons = useMemo(() => getHealthIconDataUrls(theme), [theme]);
+
+  // Làm mới ảnh biến thể ngẫu nhiên khi vào Pose Check / bắt đầu bài, và xoay vòng mỗi khi đổi nốt sắp tới
+  useEffect(() => {
+    if (screenPhase === 'POSE_CHECK' || screenPhase === 'PLAYING') {
+      setBeatVariants((prev) => {
+        const next = { ...prev };
+        for (const m of MEMES) {
+          if (m.images.length > 1) {
+            next[m.poseId] = pickRandomMemeVariant(m, prev[m.poseId]?.url);
+          }
+        }
+        return next;
+      });
+    }
+  }, [screenPhase]);
+
+  useEffect(() => {
+    const nextPose = hud.nextNotePose;
+    if (nextPose === prevNextNotePoseRef.current) return;
+    prevNextNotePoseRef.current = nextPose;
+    if (!nextPose) return;
+
+    const meme = getMemeByPose(nextPose);
+    if (!meme || meme.images.length <= 1) return;
+
+    setBeatVariants((prev) => ({
+      ...prev,
+      [nextPose]: pickRandomMemeVariant(meme, prev[nextPose]?.url),
+    }));
+  }, [hud.nextNotePose]);
 
   // Bounce nhẹ cho nhân vật trên sân khấu (cập nhật <= 12Hz cùng HUD)
   const [stageBounce, setStageBounce] = useState({ player: false, bot: false });
@@ -750,7 +795,12 @@ export const BeatGame: React.FC<BeatGameProps> = ({
   // Popup GPU & Rung màn hình
   // =========================================================================
   const triggerPopup = useCallback(
-    (title: string, sub: string, color: string, wrongPoseImgSrc?: string) => {
+    (
+      title: string,
+      sub: string,
+      color: string,
+      wrongPoseVariant?: { url: string; fallbackUrl: string; isPixelArt: boolean }
+    ) => {
       const box = popupBoxRef.current;
       const tEl = popupTitleRef.current;
       const sEl = popupSubRef.current;
@@ -762,10 +812,21 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       sEl.textContent = sub;
 
       if (iEl) {
-        if (wrongPoseImgSrc) {
-          iEl.src = wrongPoseImgSrc;
+        if (wrongPoseVariant?.url) {
+          iEl.onerror = () => {
+            iEl.onerror = null;
+            iEl.src = wrongPoseVariant.fallbackUrl;
+            iEl.classList.add('pixelated');
+          };
+          iEl.src = wrongPoseVariant.url;
+          if (wrongPoseVariant.isPixelArt) {
+            iEl.classList.add('pixelated');
+          } else {
+            iEl.classList.remove('pixelated');
+          }
           iEl.style.display = 'block';
         } else {
+          iEl.onerror = null;
           iEl.style.display = 'none';
         }
       }
@@ -938,11 +999,20 @@ export const BeatGame: React.FC<BeatGameProps> = ({
           ? testPoseRef.current
           : (latestSnapRef.current?.stable ?? latestSnapRef.current?.bestId ?? null);
         const seenMeme = seenPose && seenPose !== note.pose ? getMemeByPose(seenPose) : null;
+        const seenVariant = seenMeme
+          ? beatVariantsRef.current[seenMeme.poseId] ?? getMemeVariantAt(seenMeme, 0)
+          : null;
         triggerPopup(
           'WRONG MEME!',
           seenMeme ? `Thấy: ${seenMeme.label}` : 'Chưa đúng pose!',
           '#ff5a6a',
-          seenMeme?.image
+          seenMeme && seenVariant
+            ? {
+                url: seenVariant.url,
+                fallbackUrl: seenMeme.fallbackImage,
+                isPixelArt: seenVariant.isFallbackPixel,
+              }
+            : undefined
         );
       } else {
         note.missed = true;
@@ -1916,11 +1986,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     CHẾ ĐỘ THỬ (PHÍM 1–5)
                   </span>
                   {seenMeme && (
-                    <img
-                      src={seenMeme.image}
-                      alt={seenMeme.label}
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-16 pixelated"
+                    <MemeImg
+                      meme={seenMeme}
+                      variant={beatVariants[seenMeme.poseId]}
+                      className="w-16 h-16 object-contain"
                     />
                   )}
                   <span className="font-body text-xs text-[var(--text-secondary)]">
@@ -1942,11 +2011,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                 ĐANG THẤY: {seenMeme ? `${seenMeme.label} (${seenPct}%)` : 'Chưa khớp pose'}
               </span>
               {seenMeme && (
-                <img
-                  src={seenMeme.image}
+                <MemeImg
+                  meme={seenMeme}
+                  variant={beatVariants[seenMeme.poseId]}
                   alt=""
-                  referrerPolicy="no-referrer"
-                  className="w-5 h-5 pixelated shrink-0"
+                  className="w-5 h-5 object-contain shrink-0"
                 />
               )}
             </div>
@@ -2005,11 +2074,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       borderColor: isSeeing ? accent.border : 'var(--border-subtle)',
                     }}
                   >
-                    <img
-                      src={m.image}
-                      alt={m.label}
-                      referrerPolicy="no-referrer"
-                      className="w-11 h-11 pixelated shrink-0"
+                    <MemeImg
+                      meme={m}
+                      variant={beatVariants[m.poseId]}
+                      className="w-11 h-11 object-contain shrink-0"
                     />
                     <div className="flex flex-col min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
@@ -2354,11 +2422,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                             ].join(' ')}
                           >
                             {meme && (
-                              <img
-                                src={meme.image}
+                              <MemeImg
+                                meme={meme}
+                                variant={beatVariants[meme.poseId]}
                                 alt=""
-                                referrerPolicy="no-referrer"
-                                className="w-4 h-4 pixelated"
+                                className="w-4 h-4 object-contain"
                               />
                             )}
                             <span>{pid}</span>
@@ -2392,7 +2460,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                             alt=""
                             referrerPolicy="no-referrer"
                             style={{ display: 'none' }}
-                            className="w-7 h-7 pixelated"
+                            className="w-7 h-7 object-contain"
                           />
                           <div className="flex flex-col items-center">
                             <span
@@ -2506,11 +2574,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center p-2 gap-1.5">
                           {seenMeme && (
-                            <img
-                              src={seenMeme.image}
+                            <MemeImg
+                              meme={seenMeme}
+                              variant={beatVariants[seenMeme.poseId]}
                               alt=""
-                              referrerPolicy="no-referrer"
-                              className="w-12 h-12 pixelated"
+                              className="w-12 h-12 object-contain"
                             />
                           )}
                           <div className="flex gap-1">
@@ -2556,11 +2624,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     <div className="p-2 bg-[#1a1036] border-2 border-[#2e2456] flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         {upcomingMeme && (
-                          <img
-                            src={upcomingMeme.image}
-                            alt={upcomingMeme.label}
-                            referrerPolicy="no-referrer"
-                            className="w-9 h-9 pixelated shrink-0 bg-[#0b0718] p-0.5 border border-[#3a2c6a]"
+                          <MemeImg
+                            meme={upcomingMeme}
+                            variant={beatVariants[upcomingMeme.poseId]}
+                            className="w-9 h-9 object-contain shrink-0 bg-[#0b0718] p-0.5 border border-[#3a2c6a]"
                           />
                         )}
                         <div className="flex flex-col min-w-0">

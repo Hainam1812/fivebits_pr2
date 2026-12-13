@@ -31,12 +31,21 @@ export type CameraErrorCode =
   | 'CAMERA_ERROR'
   | null;
 
+export interface MemeImageVariant {
+  url: string;
+  label: string;
+  isFallbackPixel: boolean;
+}
+
 export interface MemeItem {
   poseId: PoseId;
   id: string;
   label: string;
   hint: string;
   image: string;
+  fallbackImage: string;
+  isPixelArt: boolean;
+  images: MemeImageVariant[];
   accent?: string;
   difficulty?: MemeDifficulty;
 }

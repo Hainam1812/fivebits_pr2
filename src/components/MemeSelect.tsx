@@ -5,8 +5,10 @@ import {
   resolveMemeDifficulty,
 } from '../config';
 import type { PoseEngineHookState } from '../hooks/usePoseEngine';
+import { getMemeVariantAt, getMemeVariants } from '../lib/memeAssets';
 import { sfx } from '../lib/sfx';
-import type { HighScoreData, MemeDifficulty, MemeItem, ThemeName } from '../types';
+import type { HighScoreData, MemeDifficulty, MemeItem, PoseId, ThemeName } from '../types';
+import { MemeImg } from './MemeImg';
 import { PixelBar } from './PixelBar';
 import { PixelButton } from './PixelButton';
 import { PixelCheckIcon, PixelWarningIcon } from './PixelIcons';
@@ -16,6 +18,8 @@ interface MemeSelectProps {
   highScores: HighScoreData;
   modelState: PoseEngineHookState;
   selectedMemeId?: string | null;
+  selectedVariants?: Record<PoseId, number>;
+  onChangeVariant?: (poseId: PoseId, nextIndex: number) => void;
   onSelectMeme: (meme: MemeItem) => void;
 }
 
@@ -25,6 +29,8 @@ interface MemeCardProps {
   theme: ThemeName;
   isCleared: boolean;
   isSelected: boolean;
+  variantIndex: number;
+  onChangeVariant?: (poseId: PoseId, nextIndex: number) => void;
   onSelect: (meme: MemeItem) => void;
 }
 
@@ -40,13 +46,19 @@ const MemeSelectCard: React.FC<MemeCardProps> = ({
   theme,
   isCleared,
   isSelected,
+  variantIndex,
+  onChangeVariant,
   onSelect,
 }) => {
   const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
   const accentStyle = resolveMemeAccent(meme, index, theme);
   const difficulty = resolveMemeDifficulty(meme);
+  const variants = getMemeVariants(meme);
+  const hasMultipleVariants = variants.length > 1;
+  const safeIndex = ((variantIndex % variants.length) + variants.length) % variants.length;
+  const activeVariant = getMemeVariantAt(meme, safeIndex);
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLButtonElement>) => {
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (window.innerWidth < 768) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -62,14 +74,16 @@ const MemeSelectCard: React.FC<MemeCardProps> = ({
     setTilt({ rx: 0, ry: 0 });
   };
 
+  const handleStepVariant = (delta: number) => {
+    if (!hasMultipleVariants) return;
+    sfx.playClick();
+    const nextIdx = (safeIndex + delta + variants.length) % variants.length;
+    onChangeVariant?.(meme.poseId, nextIdx);
+  };
+
   return (
-    <button
-      type="button"
+    <div
       data-selected={isSelected || isCleared ? 'true' : 'false'}
-      onClick={() => {
-        sfx.playSelect();
-        onSelect(meme);
-      }}
       onMouseMove={handleMouseMove}
       onMouseLeave={resetTilt}
       style={
@@ -81,75 +95,112 @@ const MemeSelectCard: React.FC<MemeCardProps> = ({
         } as React.CSSProperties
       }
       className={[
-        'theme-card group text-left p-4 flex flex-col gap-3 cursor-pointer transition-transform duration-150',
-        'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
+        'theme-card group p-4 flex flex-col gap-3 transition-transform duration-150',
         theme === 'pixel'
-          ? 'hover:-translate-y-1 active:translate-x-[3px] active:translate-y-[4px] active:shadow-none'
-          : 'hover:-translate-y-1 active:translate-y-0.5',
+          ? 'hover:-translate-y-1'
+          : 'hover:-translate-y-1',
       ].join(' ')}
     >
-      {/* Top Row: Difficulty Pill + Cleared Status */}
-      <div className="flex items-center justify-between gap-2 w-full">
-        <span
-          className={[
-            'theme-pill font-display font-bold text-[11px] uppercase tracking-[0.06em] px-2.5 py-0.5 border',
-            DIFFICULTY_PILL_CLASSES[difficulty],
-          ].join(' ')}
-        >
-          {difficulty}
-        </span>
-
-        {isCleared ? (
-          <span className="inline-flex items-center gap-1 font-display font-bold text-xs text-[var(--accent-success)]">
-            <PixelCheckIcon size={15} />
-            <span>ĐẠT</span>
-          </span>
-        ) : (
-          <span className="font-numeric text-[10px] text-[var(--text-secondary)]">
-            POSE {meme.poseId}
-          </span>
-        )}
-      </div>
-
-      {/* Artwork Frame */}
-      <div
+      <button
+        type="button"
+        onClick={() => {
+          sfx.playSelect();
+          onSelect(meme);
+        }}
         className={[
-          'relative w-full aspect-square p-3 flex items-center justify-center overflow-hidden',
-          'bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-card)-4px)]',
+          'w-full text-left flex flex-col gap-3 cursor-pointer rounded-[calc(var(--radius-card)-4px)]',
+          'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
         ].join(' ')}
       >
-        <img
-          src={meme.image}
-          alt={meme.label}
-          className="w-full h-full object-contain pixelated transition-transform duration-150 group-hover:scale-105"
-        />
+        {/* Top Row: Difficulty Pill + Cleared Status */}
+        <div className="flex items-center justify-between gap-2 w-full">
+          <span
+            className={[
+              'theme-pill font-display font-bold text-[11px] uppercase tracking-[0.06em] px-2.5 py-0.5 border',
+              DIFFICULTY_PILL_CLASSES[difficulty],
+            ].join(' ')}
+          >
+            {difficulty}
+          </span>
 
-        {/* Subtle Scanline Overlay on Unselected/Uncleared Cards in Pixel Theme */}
-        {theme === 'pixel' && !isCleared && !isSelected && (
-          <div
-            className="pixel-scanlines absolute inset-0 pointer-events-none"
-            aria-hidden="true"
-          />
-        )}
-      </div>
+          {isCleared ? (
+            <span className="inline-flex items-center gap-1 font-display font-bold text-xs text-[var(--accent-success)]">
+              <PixelCheckIcon size={15} />
+              <span>ĐẠT</span>
+            </span>
+          ) : (
+            <span className="font-numeric text-[10px] text-[var(--text-secondary)]">
+              POSE {meme.poseId}
+            </span>
+          )}
+        </div>
 
-      {/* Meme Label & Hint */}
-      <div className="flex flex-col gap-1.5">
-        <h2
+        {/* Artwork Frame */}
+        <div
           className={[
-            'font-display font-bold text-sm sm:text-base leading-snug transition-colors',
-            theme === 'pixel' && (isSelected || isCleared)
-              ? 'bg-[#E8C27A] text-[#070A15] px-2 py-0.5 rounded-[5px] border-2 border-[#070A15] inline-block w-fit'
-              : 'text-[var(--text-primary)]',
+            'relative w-full aspect-square p-3 flex items-center justify-center overflow-hidden',
+            'bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-card)-4px)]',
           ].join(' ')}
         >
-          {meme.label}
-        </h2>
-        <p className="font-body font-medium text-xs sm:text-sm text-[var(--text-secondary)] leading-snug">
-          {meme.hint}
-        </p>
-      </div>
-    </button>
+          <MemeImg
+            meme={meme}
+            variant={activeVariant}
+            className="w-full h-full object-contain transition-transform duration-150 group-hover:scale-105"
+          />
+
+          {/* Subtle Scanline Overlay on Unselected/Uncleared Cards in Pixel Theme */}
+          {theme === 'pixel' && !isCleared && !isSelected && (
+            <div
+              className="pixel-scanlines absolute inset-0 pointer-events-none"
+              aria-hidden="true"
+            />
+          )}
+        </div>
+
+        {/* Meme Label & Hint */}
+        <div className="flex flex-col gap-1.5">
+          <h2
+            className={[
+              'font-display font-bold text-sm sm:text-base leading-snug transition-colors',
+              theme === 'pixel' && (isSelected || isCleared)
+                ? 'bg-[#E8C27A] text-[#070A15] px-2 py-0.5 rounded-[5px] border-2 border-[#070A15] inline-block w-fit'
+                : 'text-[var(--text-primary)]',
+            ].join(' ')}
+          >
+            {meme.label}
+          </h2>
+          <p className="font-body font-medium text-xs sm:text-sm text-[var(--text-secondary)] leading-snug">
+            {meme.hint}
+          </p>
+        </div>
+      </button>
+
+      {hasMultipleVariants && (
+        <div className="pt-2 mt-auto border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => handleStepVariant(-1)}
+            aria-label={`Ảnh trước cho Pose ${meme.poseId}`}
+            className="min-w-[44px] min-h-[44px] px-2 flex items-center justify-center rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] font-numeric text-xs cursor-pointer hover:border-[var(--accent-info)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]"
+          >
+            ‹
+          </button>
+
+          <span className="font-numeric text-[11px] text-[var(--text-secondary)] tabular-nums">
+            {safeIndex + 1}/{variants.length} ảnh
+          </span>
+
+          <button
+            type="button"
+            onClick={() => handleStepVariant(1)}
+            aria-label={`Ảnh tiếp theo cho Pose ${meme.poseId}`}
+            className="min-w-[44px] min-h-[44px] px-2 flex items-center justify-center rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] font-numeric text-xs cursor-pointer hover:border-[var(--accent-info)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]"
+          >
+            ›
+          </button>
+        </div>
+      )}
+    </div>
   );
 };
 
@@ -157,6 +208,8 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
   highScores,
   modelState,
   selectedMemeId = null,
+  selectedVariants,
+  onChangeVariant,
   onSelectMeme,
 }) => {
   const { theme } = useTheme();
@@ -237,6 +290,8 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
             theme={theme}
             isCleared={highScores.clearedMemeIds.includes(meme.id)}
             isSelected={selectedMemeId === meme.id}
+            variantIndex={selectedVariants?.[meme.poseId] ?? 0}
+            onChangeVariant={onChangeVariant}
             onSelect={onSelectMeme}
           />
         ))}

@@ -17,7 +17,7 @@ import { usePoseEngine } from './hooks/usePoseEngine';
 import { poseEngine } from './lib/poseEngine';
 import { sfx } from './lib/sfx';
 import { loadHighScores, saveHighScores } from './lib/storage';
-import type { GameMode, HighScoreData, MemeItem, ScreenState } from './types';
+import type { GameMode, HighScoreData, MemeItem, PoseId, ScreenState } from './types';
 
 function MemeMimicApp() {
   const [mode, setMode] = useState<GameMode>('mimic');
@@ -29,6 +29,13 @@ function MemeMimicApp() {
   const [screen, setScreen] = useState<ScreenState>('TITLE');
   const [selectedMeme, setSelectedMeme] = useState<MemeItem | null>(null);
   const [lastSelectedMemeId, setLastSelectedMemeId] = useState<string | null>(null);
+  const [selectedVariantByPose, setSelectedVariantByPose] = useState<Record<PoseId, number>>({
+    1: 0,
+    2: 0,
+    3: 0,
+    4: 0,
+    5: 0,
+  });
   const [muted, setMuted] = useState(false);
   const [highScores, setHighScores] = useState<HighScoreData>(() => loadHighScores());
 
@@ -120,6 +127,13 @@ function MemeMimicApp() {
     setSelectedMeme(meme);
     setLastSelectedMemeId(meme.id);
     setScreen('PLAYING');
+  }, []);
+
+  const handleChangeVariant = useCallback((poseId: PoseId, nextIndex: number) => {
+    setSelectedVariantByPose((prev) => ({
+      ...prev,
+      [poseId]: nextIndex,
+    }));
   }, []);
 
   const handleWin = useCallback((memeId: string, elapsedSeconds: number) => {
@@ -232,6 +246,8 @@ function MemeMimicApp() {
                     highScores={highScores}
                     modelState={modelState}
                     selectedMemeId={lastSelectedMemeId}
+                    selectedVariants={selectedVariantByPose}
+                    onChangeVariant={handleChangeVariant}
                     onSelectMeme={handleSelectMeme}
                   />
                 )}
@@ -239,6 +255,10 @@ function MemeMimicApp() {
                 {screen === 'PLAYING' && selectedMeme && (
                   <GameScreen
                     meme={selectedMeme}
+                    variantIndex={selectedVariantByPose[selectedMeme.poseId] ?? 0}
+                    onChangeVariant={(nextIdx) =>
+                      handleChangeVariant(selectedMeme.poseId, nextIdx)
+                    }
                     modelState={modelState}
                     debugMode={debugMode}
                     onWin={handleWin}

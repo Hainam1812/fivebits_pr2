@@ -1,3 +1,4 @@
+import { resolvePoseMemeAssets } from './lib/memeAssets';
 import type { MemeDifficulty, MemeItem, PerfPriority, PoseMode, ThemeName } from './types';
 
 // Thời gian tối đa mỗi lượt chơi Mimic Challenge (giây)
@@ -392,9 +393,10 @@ const pose5Svg = renderPixelSvg(
 
 /**
  * Danh sách 5 Pose chuẩn cho MediaPipe (poseId: 1..5).
- * Cách thay ảnh pixel mặc định bằng ảnh meme thật:
- * - Đặt ảnh thật vào thư mục `public/` (ví dụ `public/memes/pose1.png`) rồi đổi `image: './memes/pose1.png'`,
- *   HOẶC truyền trực tiếp chuỗi base64 Data URL (`data:image/png;base64,...`).
+ * Cách thêm ảnh meme thật (có thể đặt nhiều ảnh cho mỗi pose):
+ * - Đặt các file ảnh (.png, .jpg, .jpeg, .webp, .gif) vào thư mục `src/assets/memes/pose1/` .. `pose5/`.
+ * - Vite sẽ tự nhúng toàn bộ ảnh vào file build duy nhất `dist/index.html` và dùng chung cho cả 3 chế độ chơi.
+ * - Thư mục pose nào đang trống sẽ tự dùng ảnh pixel SVG mặc định làm dự phòng.
  */
 export const MEMES: MemeItem[] = [
   {
@@ -402,7 +404,7 @@ export const MEMES: MemeItem[] = [
     id: 'pose1',
     label: 'NGẠC NHIÊN',
     hint: 'Nhướn mày, mở to mắt, há miệng',
-    image: pose1Svg,
+    ...resolvePoseMemeAssets(1, pose1Svg, 'NGẠC NHIÊN'),
     accent: PIXEL_ACCENT_PALETTE[0],
     difficulty: 'Easy',
   },
@@ -411,7 +413,7 @@ export const MEMES: MemeItem[] = [
     id: 'pose2',
     label: 'IM LẶNG + NGÓN TAY LÊN MIỆNG',
     hint: 'Đặt một ngón trỏ lên môi, khép miệng',
-    image: pose2Svg,
+    ...resolvePoseMemeAssets(2, pose2Svg, 'IM LẶNG + NGÓN TAY LÊN MIỆNG'),
     accent: PIXEL_ACCENT_PALETTE[1],
     difficulty: 'Normal',
   },
@@ -420,7 +422,7 @@ export const MEMES: MemeItem[] = [
     id: 'pose3',
     label: 'CƯỜI THẤY RĂNG + TAY ALO',
     hint: 'Cười lộ răng, giơ tay kiểu cầm điện thoại',
-    image: pose3Svg,
+    ...resolvePoseMemeAssets(3, pose3Svg, 'CƯỜI THẤY RĂNG + TAY ALO'),
     accent: PIXEL_ACCENT_PALETTE[2],
     difficulty: 'Normal',
   },
@@ -429,7 +431,7 @@ export const MEMES: MemeItem[] = [
     id: 'pose4',
     label: 'CHẮP TAY + NHẮM 2 MẮT',
     hint: 'Chắp hai tay trước ngực, nhắm chặt mắt',
-    image: pose4Svg,
+    ...resolvePoseMemeAssets(4, pose4Svg, 'CHẮP TAY + NHẮM 2 MẮT'),
     accent: PIXEL_ACCENT_PALETTE[3],
     difficulty: 'Normal',
   },
@@ -438,7 +440,7 @@ export const MEMES: MemeItem[] = [
     id: 'pose5',
     label: 'NHÍU MÀY + NẮM ĐẤM',
     hint: 'Nhíu mày, siết nắm đấm giơ lên',
-    image: pose5Svg,
+    ...resolvePoseMemeAssets(5, pose5Svg, 'NHÍU MÀY + NẮM ĐẤM'),
     accent: PIXEL_ACCENT_PALETTE[4],
     difficulty: 'Normal',
   },
