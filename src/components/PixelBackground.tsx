@@ -263,263 +263,314 @@ const PixelPropSvg: React.FC<{
   );
 };
 
-export const PixelBackground: React.FC = React.memo(() => {
-  const { theme } = useTheme();
-  const [particles, setParticles] = useState<BurstParticle[]>([]);
-  const [activePropId, setActivePropId] = useState<string | null>(null);
-  const [hoppingPropId, setHoppingPropId] = useState<string | null>(null);
+export interface PixelBackgroundProps {
+  active?: boolean;
+}
 
-  useEffect(() => {
-    if (theme !== 'pixel') {
-      setParticles([]);
-      setActivePropId(null);
-      return;
-    }
+export const PixelBackground: React.FC<PixelBackgroundProps> = React.memo(
+  ({ active = true }) => {
+    const { theme } = useTheme();
+    const [particles, setParticles] = useState<BurstParticle[]>([]);
+    const [activePropId, setActivePropId] = useState<string | null>(null);
+    const [hoppingPropId, setHoppingPropId] = useState<string | null>(null);
+    const [prefersReduced, setPrefersReduced] = useState<boolean>(() => {
+      if (typeof window === 'undefined' || !window.matchMedia) return false;
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    });
+    const [tabHidden, setTabHidden] = useState<boolean>(() => {
+      if (typeof document === 'undefined') return false;
+      return document.hidden;
+    });
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
+    useEffect(() => {
+      if (typeof window === 'undefined' || !window.matchMedia) return;
+      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const onChange = () => setPrefersReduced(mq.matches);
+      onChange();
+      if (mq.addEventListener) {
+        mq.addEventListener('change', onChange);
+        return () => mq.removeEventListener('change', onChange);
+      }
+      mq.addListener(onChange);
+      return () => mq.removeListener(onChange);
+    }, []);
 
-    const handlePointerDown = (e: PointerEvent) => {
-      const baseId = Date.now() + Math.random();
-      const burst: BurstParticle[] = Array.from({ length: 6 }).map((_, idx) => {
-        const angle = (Math.PI * 2 * idx) / 6 + (Math.random() - 0.5) * 0.5;
-        const dist = 18 + Math.random() * 20;
-        return {
-          id: baseId + idx,
-          x: e.clientX,
-          y: e.clientY,
-          tx: Math.cos(angle) * dist,
-          ty: Math.sin(angle) * dist,
-          color: PARTICLE_COLORS[(idx + Math.floor(Math.random() * 5)) % PARTICLE_COLORS.length],
-        };
-      });
+    useEffect(() => {
+      if (typeof document === 'undefined') return;
+      const onVis = () => setTabHidden(document.hidden);
+      document.addEventListener('visibilitychange', onVis);
+      return () => document.removeEventListener('visibilitychange', onVis);
+    }, []);
 
-      setParticles((prev) => [...prev.slice(-18), ...burst]);
+    const showDecor = theme === 'pixel' && active && !prefersReduced;
+
+    useEffect(() => {
+      if (!showDecor) {
+        setParticles([]);
+        setActivePropId(null);
+        setHoppingPropId(null);
+        return;
+      }
+
+      const handlePointerDown = (e: PointerEvent) => {
+        const baseId = Date.now() + Math.random();
+        const burst: BurstParticle[] = Array.from({ length: 6 }).map((_, idx) => {
+          const angle = (Math.PI * 2 * idx) / 6 + (Math.random() - 0.5) * 0.5;
+          const dist = 18 + Math.random() * 20;
+          return {
+            id: baseId + idx,
+            x: e.clientX,
+            y: e.clientY,
+            tx: Math.cos(angle) * dist,
+            ty: Math.sin(angle) * dist,
+            color:
+              PARTICLE_COLORS[
+                (idx + Math.floor(Math.random() * 5)) % PARTICLE_COLORS.length
+              ],
+          };
+        });
+
+        setParticles((prev) => [...prev.slice(-18), ...burst]);
+        window.setTimeout(() => {
+          setParticles((prev) =>
+            prev.filter((p) => !burst.some((b) => b.id === p.id))
+          );
+        }, 540);
+      };
+
+      window.addEventListener('pointerdown', handlePointerDown, { passive: true });
+      return () => window.removeEventListener('pointerdown', handlePointerDown);
+    }, [showDecor]);
+
+    const handlePropClick = (prop: PixelPropDef) => {
+      sfx.playClick();
+      setActivePropId(prop.id);
+      setHoppingPropId(prop.id);
+
       window.setTimeout(() => {
-        setParticles((prev) =>
-          prev.filter((p) => !burst.some((b) => b.id === p.id))
-        );
-      }, 540);
+        setHoppingPropId((curr) => (curr === prop.id ? null : curr));
+      }, 450);
+
+      window.setTimeout(() => {
+        setActivePropId((curr) => (curr === prop.id ? null : curr));
+      }, 2000);
     };
 
-    window.addEventListener('pointerdown', handlePointerDown);
-    return () => window.removeEventListener('pointerdown', handlePointerDown);
-  }, [theme]);
-
-  const handlePropClick = (prop: PixelPropDef) => {
-    sfx.playClick();
-    setActivePropId(prop.id);
-    setHoppingPropId(prop.id);
-
-    window.setTimeout(() => {
-      setHoppingPropId((curr) => (curr === prop.id ? null : curr));
-    }, 450);
-
-    window.setTimeout(() => {
-      setActivePropId((curr) => (curr === prop.id ? null : curr));
-    }, 2000);
-  };
-
-  if (theme === 'navy') {
-    return (
-      <div
-        className="fixed inset-0 overflow-hidden pointer-events-none z-0"
-        aria-hidden="true"
-      >
+    if (theme === 'navy') {
+      return (
         <div
-          className="absolute inset-0"
-          style={{
-            backgroundColor: '#0B1126',
-            backgroundImage: [
-              'radial-gradient(circle at 12% 14%, rgba(139, 92, 246, 0.14) 0%, transparent 45%)',
-              'radial-gradient(circle at 88% 86%, rgba(20, 184, 166, 0.10) 0%, transparent 45%)',
-            ].join(', '),
-          }}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <>
-      {/* Fixed Night Pixel Scene (Stars, Moon, Hills, Trees, Streetlamp, Fireflies, Walking Cat) */}
-      <div
-        className="fixed inset-0 overflow-hidden pointer-events-none z-0"
-        aria-hidden="true"
-      >
-        {/* Night Sky Base */}
-        <div className="absolute inset-0 bg-[#0C1020]" />
-
-        {/* Twinkling Pixel Stars */}
-        {STARS.map((star, idx) => (
-          <div
-            key={idx}
-            className="absolute animate-star-twinkle"
-            style={
-              {
-                top: star.top,
-                left: star.left,
-                width: star.size,
-                height: star.size,
-                backgroundColor: star.color,
-                animationDelay: star.delay,
-                '--twinkle-dur': star.dur,
-              } as React.CSSProperties
-            }
-          />
-        ))}
-
-        {/* Pixel Crescent Moon */}
-        <svg
-          width="52"
-          height="52"
-          viewBox="0 0 12 12"
-          shapeRendering="crispEdges"
-          className="pixelated absolute top-20 right-6 sm:right-14 opacity-90"
-        >
-          <rect x="4" y="1" width="5" height="1" fill="#E8C27A" />
-          <rect x="2" y="2" width="5" height="1" fill="#E8C27A" />
-          <rect x="1" y="3" width="4" height="2" fill="#E8C27A" />
-          <rect x="1" y="5" width="3" height="2" fill="#E8C27A" />
-          <rect x="1" y="7" width="4" height="2" fill="#E8C27A" />
-          <rect x="2" y="9" width="5" height="1" fill="#E8C27A" />
-          <rect x="4" y="10" width="5" height="1" fill="#E8C27A" />
-          <rect x="3" y="2" width="2" height="1" fill="#F3EFE6" />
-          <rect x="2" y="4" width="1" height="3" fill="#F3EFE6" />
-        </svg>
-
-        {/* Pixel Fireflies */}
-        {FIREFLIES.map((ff, idx) => (
-          <div
-            key={idx}
-            className="hidden sm:block absolute w-1.5 h-1.5 bg-[#E8C27A] animate-firefly"
-            style={
-              {
-                bottom: ff.bottom,
-                left: ff.left,
-                animationDelay: ff.delay,
-                '--ff-dur': ff.dur,
-              } as React.CSSProperties
-            }
-          />
-        ))}
-
-        {/* Bottom Pixel Hills, Trees & Streetlamp */}
-        <div className="absolute bottom-0 left-0 right-0 h-28 sm:h-36">
-          {/* Far Hill */}
-          <svg
-            viewBox="0 0 160 28"
-            preserveAspectRatio="none"
-            shapeRendering="crispEdges"
-            className="w-full h-full pixelated"
-          >
-            <rect x="0" y="16" width="160" height="12" fill="#11172E" />
-            <rect x="8" y="13" width="28" height="3" fill="#11172E" />
-            <rect x="14" y="11" width="14" height="2" fill="#11172E" />
-            <rect x="52" y="14" width="38" height="2" fill="#11172E" />
-            <rect x="108" y="12" width="42" height="4" fill="#11172E" />
-            <rect x="118" y="10" width="22" height="2" fill="#11172E" />
-
-            {/* Foreground Hill */}
-            <rect x="0" y="21" width="160" height="7" fill="#161B33" />
-            <rect x="0" y="19" width="46" height="2" fill="#161B33" />
-            <rect x="92" y="18" width="68" height="3" fill="#161B33" />
-
-            {/* Left Pixel Trees */}
-            <rect x="6" y="15" width="2" height="4" fill="#070A15" />
-            <rect x="4" y="11" width="6" height="4" fill="#214E4B" />
-            <rect x="5" y="9" width="4" height="2" fill="#34D3A0" />
-
-            {/* Right Pixel Streetlamp */}
-            <rect x="144" y="8" width="1" height="10" fill="#070A15" />
-            <rect x="142" y="8" width="3" height="1" fill="#070A15" />
-            <rect x="141" y="9" width="2" height="2" fill="#E8C27A" />
-            <rect x="140" y="11" width="4" height="7" fill="#E8C27A" opacity="0.12" />
-
-            {/* Right Pixel Tree */}
-            <rect x="152" y="14" width="2" height="4" fill="#070A15" />
-            <rect x="150" y="10" width="6" height="4" fill="#214E4B" />
-            <rect x="151" y="8" width="4" height="2" fill="#34D3A0" />
-          </svg>
-
-          {/* Walking Pixel Cat along bottom */}
-          <div className="absolute bottom-2 left-0 animate-cat-walk will-change-transform">
-            <svg
-              width="36"
-              height="24"
-              viewBox="0 0 12 8"
-              shapeRendering="crispEdges"
-              className="pixelated"
-            >
-              <rect x="1" y="2" width="1" height="2" fill="#E8C27A" />
-              <rect x="2" y="4" width="5" height="2" fill="#E8C27A" />
-              <rect x="7" y="2" width="3" height="3" fill="#E8C27A" />
-              <rect x="7" y="1" width="1" height="1" fill="#E8C27A" />
-              <rect x="9" y="1" width="1" height="1" fill="#E8C27A" />
-              <rect x="9" y="3" width="1" height="1" fill="#070A15" />
-              <rect x="2" y="6" width="1" height="2" fill="#E8C27A" />
-              <rect x="4" y="6" width="1" height="2" fill="#E8C27A" />
-              <rect x="6" y="6" width="1" height="2" fill="#E8C27A" />
-            </svg>
-          </div>
-        </div>
-      </div>
-
-      {/* Interactive Pixel Props in Side Margins / Gaps Behind Cards */}
-      <div className="hidden lg:block fixed inset-0 pointer-events-none z-[1]">
-        {PIXEL_PROPS.map((prop) => {
-          const isTalking = activePropId === prop.id;
-          const isHopping = hoppingPropId === prop.id;
-          return (
-            <div key={prop.id} className={`absolute ${prop.posClass}`}>
-              {isTalking && (
-                <div className="absolute -top-10 left-1/2 -translate-x-1/2 px-2.5 py-1 bg-[#F3EFE6] text-[#070A15] border-2 border-[#070A15] rounded-[6px] shadow-[2px_3px_0_#070A15] font-body font-bold text-xs whitespace-nowrap z-20">
-                  {prop.quote}
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => handlePropClick(prop)}
-                title={prop.label}
-                aria-label={prop.label}
-                className={[
-                  'pointer-events-auto cursor-pointer p-1 opacity-70 hover:opacity-100 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C27A] rounded',
-                  isHopping ? 'animate-prop-hop' : '',
-                ].join(' ')}
-              >
-                <PixelPropSvg grid={prop.grid} palette={prop.palette} />
-              </button>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Click Pixel Burst Particles */}
-      {particles.length > 0 && (
-        <div
-          className="fixed inset-0 pointer-events-none z-[60]"
+          className="fixed inset-0 overflow-hidden pointer-events-none z-0"
           aria-hidden="true"
         >
-          {particles.map((p) => (
-            <div
-              key={p.id}
-              className="absolute w-2 h-2 animate-particle-burst"
-              style={
-                {
-                  left: p.x - 4,
-                  top: p.y - 4,
-                  backgroundColor: p.color,
-                  border: '1px solid #070A15',
-                  '--tx': `${p.tx}px`,
-                  '--ty': `${p.ty}px`,
-                } as React.CSSProperties
-              }
-            />
-          ))}
+          <div
+            className="absolute inset-0"
+            style={{
+              backgroundColor: '#0B1126',
+              backgroundImage: [
+                'radial-gradient(circle at 12% 14%, rgba(139, 92, 246, 0.14) 0%, transparent 45%)',
+                'radial-gradient(circle at 88% 86%, rgba(20, 184, 166, 0.10) 0%, transparent 45%)',
+              ].join(', '),
+            }}
+          />
         </div>
-      )}
-    </>
-  );
-});
+      );
+    }
+
+    return (
+      <>
+        {/* Static Night Sky + Subtle Dot Grid (always present, zero animations) */}
+        <div
+          className={[
+            'fixed inset-0 overflow-hidden pointer-events-none z-0 bg-[var(--bg)]',
+            tabHidden ? 'decor-paused' : '',
+          ].join(' ')}
+          aria-hidden="true"
+        >
+          <div className="absolute inset-0 pixel-dot-bg" />
+
+          {/* Night Pixel Scene (Stars, Moon, Hills, Trees, Streetlamp, Fireflies, Walking Cat) */}
+          {showDecor && (
+            <div className="hidden min-[701px]:block absolute inset-0">
+              {/* Twinkling Pixel Stars */}
+              {STARS.map((star, idx) => (
+                <div
+                  key={idx}
+                  className="absolute animate-star-twinkle"
+                  style={
+                    {
+                      top: star.top,
+                      left: star.left,
+                      width: star.size,
+                      height: star.size,
+                      backgroundColor: star.color,
+                      animationDelay: star.delay,
+                      '--twinkle-dur': star.dur,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+
+              {/* Pixel Crescent Moon */}
+              <svg
+                width="52"
+                height="52"
+                viewBox="0 0 12 12"
+                shapeRendering="crispEdges"
+                className="pixelated absolute top-20 right-6 sm:right-14 opacity-90"
+              >
+                <rect x="4" y="1" width="5" height="1" fill="#E8C27A" />
+                <rect x="2" y="2" width="5" height="1" fill="#E8C27A" />
+                <rect x="1" y="3" width="4" height="2" fill="#E8C27A" />
+                <rect x="1" y="5" width="3" height="2" fill="#E8C27A" />
+                <rect x="1" y="7" width="4" height="2" fill="#E8C27A" />
+                <rect x="2" y="9" width="5" height="1" fill="#E8C27A" />
+                <rect x="4" y="10" width="5" height="1" fill="#E8C27A" />
+                <rect x="3" y="2" width="2" height="1" fill="#F3EFE6" />
+                <rect x="2" y="4" width="1" height="3" fill="#F3EFE6" />
+              </svg>
+
+              {/* Pixel Fireflies */}
+              {FIREFLIES.map((ff, idx) => (
+                <div
+                  key={idx}
+                  className="absolute w-1.5 h-1.5 bg-[var(--gold)] animate-firefly"
+                  style={
+                    {
+                      bottom: ff.bottom,
+                      left: ff.left,
+                      animationDelay: ff.delay,
+                      '--ff-dur': ff.dur,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+
+              {/* Bottom Pixel Hills, Trees & Streetlamp */}
+              <div className="absolute bottom-0 left-0 right-0 h-28 sm:h-36">
+                <svg
+                  viewBox="0 0 160 28"
+                  preserveAspectRatio="none"
+                  shapeRendering="crispEdges"
+                  className="w-full h-full pixelated"
+                >
+                  <rect x="0" y="16" width="160" height="12" fill="#11172E" />
+                  <rect x="8" y="13" width="28" height="3" fill="#11172E" />
+                  <rect x="14" y="11" width="14" height="2" fill="#11172E" />
+                  <rect x="52" y="14" width="38" height="2" fill="#11172E" />
+                  <rect x="108" y="12" width="42" height="4" fill="#11172E" />
+                  <rect x="118" y="10" width="22" height="2" fill="#11172E" />
+
+                  {/* Foreground Hill */}
+                  <rect x="0" y="21" width="160" height="7" fill="#161B33" />
+                  <rect x="0" y="19" width="46" height="2" fill="#161B33" />
+                  <rect x="92" y="18" width="68" height="3" fill="#161B33" />
+
+                  {/* Left Pixel Trees */}
+                  <rect x="6" y="15" width="2" height="4" fill="#070A15" />
+                  <rect x="4" y="11" width="6" height="4" fill="#214E4B" />
+                  <rect x="5" y="9" width="4" height="2" fill="#34D3A0" />
+
+                  {/* Right Pixel Streetlamp */}
+                  <rect x="144" y="8" width="1" height="10" fill="#070A15" />
+                  <rect x="142" y="8" width="3" height="1" fill="#070A15" />
+                  <rect x="141" y="9" width="2" height="2" fill="#E8C27A" />
+                  <rect x="140" y="11" width="4" height="7" fill="#E8C27A" opacity="0.12" />
+
+                  {/* Right Pixel Tree */}
+                  <rect x="152" y="14" width="2" height="4" fill="#070A15" />
+                  <rect x="150" y="10" width="6" height="4" fill="#214E4B" />
+                  <rect x="151" y="8" width="4" height="2" fill="#34D3A0" />
+                </svg>
+
+                {/* Walking Pixel Cat along bottom */}
+                <div className="absolute bottom-2 left-0 animate-cat-walk will-change-transform">
+                  <svg
+                    width="36"
+                    height="24"
+                    viewBox="0 0 12 8"
+                    shapeRendering="crispEdges"
+                    className="pixelated"
+                  >
+                    <rect x="1" y="2" width="1" height="2" fill="#E8C27A" />
+                    <rect x="2" y="4" width="5" height="2" fill="#E8C27A" />
+                    <rect x="7" y="2" width="3" height="3" fill="#E8C27A" />
+                    <rect x="7" y="1" width="1" height="1" fill="#E8C27A" />
+                    <rect x="9" y="1" width="1" height="1" fill="#E8C27A" />
+                    <rect x="9" y="3" width="1" height="1" fill="#070A15" />
+                    <rect x="2" y="6" width="1" height="2" fill="#E8C27A" />
+                    <rect x="4" y="6" width="1" height="2" fill="#E8C27A" />
+                    <rect x="6" y="6" width="1" height="2" fill="#E8C27A" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Interactive Pixel Props in Side Margins / Gaps Behind Cards */}
+        {showDecor && (
+          <div
+            className={[
+              'hidden lg:block fixed inset-0 pointer-events-none z-[1]',
+              tabHidden ? 'decor-paused' : '',
+            ].join(' ')}
+          >
+            {PIXEL_PROPS.map((prop) => {
+              const isTalking = activePropId === prop.id;
+              const isHopping = hoppingPropId === prop.id;
+              return (
+                <div key={prop.id} className={`absolute ${prop.posClass}`}>
+                  {isTalking && (
+                    <div className="absolute -top-10 left-1/2 -translate-x-1/2 px-2.5 py-1 bg-[var(--text)] text-[var(--text-on-accent)] border-2 border-[var(--ink)] rounded-[var(--radius-sm)] shadow-[var(--shadow-hard-sm)] font-body font-bold text-xs whitespace-nowrap z-20">
+                      {prop.quote}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handlePropClick(prop)}
+                    title={prop.label}
+                    aria-label={prop.label}
+                    className={[
+                      'pointer-events-auto cursor-pointer p-1 opacity-70 hover:opacity-100 transition-opacity pixel-focus focus-visible:outline-none rounded-[var(--radius-xs)]',
+                      isHopping ? 'animate-prop-hop' : '',
+                    ].join(' ')}
+                  >
+                    <PixelPropSvg grid={prop.grid} palette={prop.palette} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Click Pixel Burst Particles */}
+        {showDecor && particles.length > 0 && (
+          <div
+            className={[
+              'fixed inset-0 pointer-events-none z-[60]',
+              tabHidden ? 'decor-paused' : '',
+            ].join(' ')}
+            aria-hidden="true"
+          >
+            {particles.map((p) => (
+              <div
+                key={p.id}
+                className="absolute w-2 h-2 animate-particle-burst"
+                style={
+                  {
+                    left: p.x - 4,
+                    top: p.y - 4,
+                    backgroundColor: p.color,
+                    border: '1px solid var(--ink)',
+                    '--tx': `${p.tx}px`,
+                    '--ty': `${p.ty}px`,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+);

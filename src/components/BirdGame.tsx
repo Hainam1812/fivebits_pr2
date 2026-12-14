@@ -27,6 +27,7 @@ interface BirdGameProps {
   debugMode: boolean;
   shortcutsDisabled?: boolean;
   onActivePlayChange?: (active: boolean) => void;
+  onMediaActiveChange?: (active: boolean) => void;
   onExitToMimic: () => void;
 }
 
@@ -47,6 +48,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
   debugMode,
   shortcutsDisabled = false,
   onActivePlayChange,
+  onMediaActiveChange,
   onExitToMimic,
 }) => {
   const { theme } = useTheme();
@@ -198,6 +200,10 @@ export const BirdGame: React.FC<BirdGameProps> = ({
     }
   }, [phase, controlMode, score, bestScore]);
 
+  useEffect(() => {
+    onMediaActiveChange?.(phase !== 'GAMEOVER');
+  }, [phase, onMediaActiveChange]);
+
   // Chuẩn bị pool ảnh meme theo phiên và giải phóng Blob URL khi rời Meme Bird
   const [debugActiveImage, setDebugActiveImage] = useState<ActiveBirdMemeImageInfo | null>(null);
   useEffect(() => {
@@ -206,9 +212,10 @@ export const BirdGame: React.FC<BirdGameProps> = ({
     }
     return () => {
       onActivePlayChange?.(false);
+      onMediaActiveChange?.(false);
       releaseMemeImages();
     };
-  }, [onActivePlayChange]);
+  }, [onActivePlayChange, onMediaActiveChange]);
 
   const hasPoseBlocker =
     controlMode === 'pose' &&
@@ -386,7 +393,9 @@ export const BirdGame: React.FC<BirdGameProps> = ({
           style={{ containerType: 'inline-size' }}
           className={[
             'theme-panel relative w-full aspect-video max-h-[calc(100dvh-140px)] overflow-hidden select-none',
-            isFullscreen ? 'max-w-[1280px] max-h-[calc(100dvh-24px)]' : '',
+            isFullscreen || isPseudoFullscreen
+              ? 'max-w-[min(1280px,calc((100dvh-24px)*16/9))] max-h-[calc(100dvh-24px)]'
+              : 'max-w-[calc((100dvh-140px)*16/9)]',
             isShaking ? 'animate-screen-shake' : '',
           ].join(' ')}
         >
@@ -409,21 +418,28 @@ export const BirdGame: React.FC<BirdGameProps> = ({
             <div className="flex items-start justify-between gap-2 sm:gap-3">
               {/* HUD GÓC TRÊN TRÁI */}
               <div className="flex flex-col gap-1.5 sm:gap-2 items-start">
-                <div className="theme-subpanel px-2.5 py-1 sm:px-4 sm:py-2 flex flex-wrap items-center gap-2.5 sm:gap-4 pointer-events-auto">
+                <div
+                  className={[
+                    'px-2.5 py-1 sm:px-4 sm:py-2 flex flex-wrap items-center gap-2.5 sm:gap-4 pointer-events-auto',
+                    theme === 'pixel'
+                      ? 'bg-[var(--scrim)] border-2 border-[var(--ink)] rounded-[var(--radius-sm)] shadow-[var(--shadow-hard-sm)]'
+                      : 'theme-subpanel',
+                  ].join(' ')}
+                >
                   <div className="flex items-baseline gap-1.5">
-                    <span className="font-display font-bold text-[11px] sm:text-xs text-[var(--text-secondary)]">
+                    <span className="font-body font-extrabold text-xs text-[var(--muted)]">
                       ĐIỂM
                     </span>
-                    <span className="font-numeric text-xs sm:text-base text-[var(--accent-primary)]">
+                    <span className="font-numeric text-xs sm:text-base text-[var(--gold)]">
                       {score}
                     </span>
                   </div>
 
                   <div className="flex items-baseline gap-1.5">
-                    <span className="font-numeric text-[9px] sm:text-xs text-[var(--text-secondary)]">
+                    <span className="font-numeric text-xs text-[var(--muted)]">
                       BEST
                     </span>
-                    <span className="font-numeric text-[11px] sm:text-sm text-[var(--text-primary)]">
+                    <span className="font-numeric text-xs sm:text-sm text-[var(--text)]">
                       {bestScore}
                     </span>
                   </div>
@@ -445,13 +461,13 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pointer-events-auto">
                   <span
                     className={[
-                      'theme-pill px-2.5 py-1 text-[10px] sm:text-[11px] font-display font-bold border',
+                      'theme-pill px-2.5 py-1 text-xs font-body font-extrabold border',
                       controlMode === 'space'
                         ? theme === 'pixel'
-                          ? 'bg-[#1F2650] text-[#E8C27A] border-[#070A15]'
+                          ? 'bg-[var(--panel-2)] text-[var(--gold)] border-[var(--ink)]'
                           : 'bg-[#151B37]/90 text-[#FBBF24] border-[rgba(251,191,36,0.35)]'
                         : theme === 'pixel'
-                          ? 'bg-[#122D2B] text-[#34D3A0] border-[#070A15]'
+                          ? 'bg-[var(--scrim)] text-[var(--green)] border-[var(--ink)]'
                           : 'bg-[#0F2933]/90 text-[#34D399] border-[rgba(52,211,153,0.38)]',
                     ].join(' ')}
                   >
@@ -466,7 +482,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                         variant="outline"
                         size="sm"
                         onClick={handleReturnToPoseMode}
-                        className="!px-2.5 !min-h-[34px] text-[11px]"
+                        className="!px-2.5 !min-h-[34px] text-xs"
                       >
                         DÙNG CAMERA
                       </PixelButton>
@@ -543,7 +559,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
             </div>
 
             {controlMode === 'pose' && phase === 'PLAYING' && pose.degradedReason && (
-              <div className="theme-subpanel self-start max-w-md px-2.5 py-1.5 flex items-center gap-2 text-[11px] font-body font-medium text-[var(--accent-warn)]">
+              <div className="theme-subpanel self-start max-w-md px-2.5 py-1.5 flex items-center gap-2 text-xs font-body font-medium text-[var(--accent-warn)]">
                 <PixelWarningIcon size={15} />
                 <span>{pose.degradedReason}</span>
               </div>
@@ -554,9 +570,9 @@ export const BirdGame: React.FC<BirdGameProps> = ({
           {controlMode === 'pose' &&
             modelState.isLoading &&
             phase === 'READY' && (
-              <div className="absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[#070A15]/70 overflow-y-auto">
-                <div className="theme-panel p-4 sm:p-7 max-w-md w-full text-center flex flex-col items-center gap-3.5 animate-soft-zoom">
-                  <p className="font-display font-bold text-base sm:text-xl text-[var(--accent-primary)]">
+              <div className="absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[var(--scrim)]/70 overflow-y-auto">
+                <div className="theme-panel p-4 sm:p-7 max-w-md w-full text-center flex flex-col items-center gap-3.5 animate-soft-zoom my-auto">
+                  <p className="font-body font-extrabold text-base sm:text-xl text-[var(--accent-primary)]">
                     {modelState.loadingStatus}
                   </p>
                   <p className="font-body font-medium text-xs sm:text-sm text-[var(--text-secondary)]">
@@ -584,10 +600,10 @@ export const BirdGame: React.FC<BirdGameProps> = ({
             !modelState.isLoading &&
             (modelState.errorCode || pose.cameraError) &&
             phase === 'READY' && (
-              <div className="absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[#070A15]/75 overflow-y-auto">
-                <div className="theme-alert p-4 sm:p-6 max-w-md w-full text-center flex flex-col items-center gap-3 animate-soft-zoom">
+              <div className="absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[var(--scrim)]/75 overflow-y-auto">
+                <div className="theme-alert p-4 sm:p-6 max-w-md w-full text-center flex flex-col items-center gap-3 animate-soft-zoom my-auto">
                   <PixelWarningIcon size={36} />
-                  <h2 className="font-display font-extrabold text-base sm:text-xl text-[var(--accent-danger)]">
+                  <h2 className="font-body font-extrabold text-base sm:text-xl text-[var(--coral)]">
                     {modelState.errorCode === 'MEDIAPIPE_LOAD_ERROR'
                       ? 'KHÔNG TẢI ĐƯỢC MEDIAPIPE'
                       : pose.cameraError === 'PERMISSION_DENIED'
@@ -627,17 +643,24 @@ export const BirdGame: React.FC<BirdGameProps> = ({
 
           {/* MÀN HÌNH READY */}
           {phase === 'READY' && !hasPoseBlocker && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center p-2.5 sm:p-4 bg-[#070A15]/45 overflow-y-auto">
+            <div className="absolute inset-0 z-20 flex items-center justify-center p-2.5 sm:p-4 bg-[var(--scrim)]/45 overflow-y-auto">
               <div className="theme-panel p-3.5 sm:p-5 max-w-lg w-full text-center flex flex-col items-center gap-2.5 sm:gap-3 animate-soft-zoom my-auto">
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <span className="font-display font-bold text-[11px] sm:text-xs uppercase tracking-[0.06em] text-[var(--accent-primary)]">
+                  <span className="font-body font-extrabold text-xs uppercase tracking-[0.06em] text-[var(--accent-primary)]">
                     {controlMode === 'pose'
                       ? 'ĐIỀU KHIỂN BẰNG POSE (MEDIAPIPE)'
                       : 'CHẾ ĐỘ THỬ (SPACE)'}
                   </span>
                 </div>
 
-                <h2 className="hero-logo-text text-2xl sm:text-4xl font-bold leading-none">
+                <h2
+                  className={[
+                    'hero-logo-text font-bold',
+                    theme === 'pixel'
+                      ? 'text-[clamp(1.15rem,3.6cqw,2.1rem)] leading-[1.25]'
+                      : 'text-2xl sm:text-4xl leading-none',
+                  ].join(' ')}
+                >
                   MEME BIRD
                 </h2>
 
@@ -665,14 +688,14 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                 )}
 
                 {controlMode === 'pose' && !modelState.hasDataset && (
-                  <p className="font-body font-semibold text-[11px] text-[var(--accent-info)] leading-tight">
+                  <p className="font-body font-semibold text-xs text-[var(--accent-info)] leading-tight">
                     Chưa có dataset, đang dùng luật
                   </p>
                 )}
 
                 {/* Chọn bộ 5 pose trước khi chơi */}
                 <div className="theme-subpanel w-full p-2 sm:p-2.5 flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-[11px] sm:text-xs font-body font-bold text-[var(--text-secondary)]">
+                  <div className="flex items-center justify-between text-xs font-body font-bold text-[var(--text-secondary)]">
                     <span>
                       Chọn bộ pose ({activeMemePool.length}/{MEMES.length}, tối
                       thiểu 1):
@@ -688,11 +711,11 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                           onClick={() => toggleMemeInPool(m.id)}
                           aria-pressed={active}
                           className={[
-                            'px-2 py-1 flex items-center gap-1.5 text-[10px] sm:text-[11px] font-display font-bold cursor-pointer transition-all duration-150',
-                            'rounded-[var(--radius-control)] border-[var(--border-width-sm)]',
+                            'px-2 py-1 flex items-center gap-1.5 text-xs font-display font-bold cursor-pointer transition-all duration-150 pixel-focus',
+                            'rounded-[var(--radius-sm)] border-[var(--border-width-sm)]',
                             active
                               ? theme === 'pixel'
-                                ? 'bg-[#34D3A0] text-[#070A15] border-[#070A15]'
+                                ? 'bg-[var(--green)] text-[var(--text-on-accent)] border-[var(--ink)]'
                                 : 'bg-[#10B981]/25 text-[#34D399] border-[#34D399]/70'
                               : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)] opacity-60',
                           ].join(' ')}
@@ -733,7 +756,7 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                 </div>
 
                 {controlMode === 'pose' && (
-                  <p className="font-body text-[10px] sm:text-[11px] text-[var(--text-secondary)] leading-tight">
+                  <p className="font-body text-xs text-[var(--text-secondary)] leading-tight">
                     Mọi xử lý chạy trên trình duyệt, không lưu hay gửi ảnh/video (model chỉ được tải từ CDN).
                   </p>
                 )}
@@ -748,11 +771,11 @@ export const BirdGame: React.FC<BirdGameProps> = ({
                 key={countdownLabel}
                 className={[
                   theme === 'pixel'
-                    ? 'font-numeric text-5xl sm:text-6xl animate-pixel-pop drop-shadow-[4px_5px_0_#070A15]'
+                    ? 'font-numeric text-5xl sm:text-6xl animate-pixel-pop drop-shadow-[4px_5px_0_var(--ink)]'
                     : 'font-display font-extrabold text-6xl sm:text-7xl animate-soft-zoom drop-shadow-[0_6px_24px_rgba(0,0,0,0.6)]',
                   countdownLabel === 'GO!'
-                    ? 'text-[var(--accent-success)]'
-                    : 'text-[var(--accent-primary)]',
+                    ? 'text-[var(--green)]'
+                    : 'text-[var(--gold)]',
                 ].join(' ')}
               >
                 {countdownLabel}
@@ -762,9 +785,9 @@ export const BirdGame: React.FC<BirdGameProps> = ({
 
           {/* MÀN HÌNH TẠM DỪNG */}
           {phase === 'PAUSED' && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center p-4 bg-[#070A15]/65">
-              <div className="theme-panel p-5 sm:p-6 max-w-sm w-full text-center flex flex-col items-center gap-3.5 animate-soft-zoom">
-                <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-[var(--accent-primary)]">
+            <div className="absolute inset-0 z-20 flex items-center justify-center p-4 bg-[var(--scrim)]/65 overflow-y-auto">
+              <div className="theme-panel p-5 sm:p-6 max-w-sm w-full text-center flex flex-col items-center gap-3.5 animate-soft-zoom my-auto">
+                <h2 className="font-body font-extrabold text-2xl sm:text-3xl text-[var(--accent-primary)]">
                   TẠM DỪNG
                 </h2>
                 <p className="font-body font-medium text-xs sm:text-sm text-[var(--text-secondary)]">
@@ -785,27 +808,34 @@ export const BirdGame: React.FC<BirdGameProps> = ({
 
           {/* MÀN HÌNH GAME OVER */}
           {phase === 'GAMEOVER' && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[#070A15]/70 overflow-y-auto">
+            <div className="absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[var(--scrim)]/70 overflow-y-auto">
               <div className="w-full max-w-sm flex flex-col items-center gap-2.5 sm:gap-3 text-center my-auto">
                 <h2
                   className={[
                     'animate-gameover-drop leading-none',
                     theme === 'pixel'
-                      ? 'font-numeric text-2xl sm:text-3xl text-[#FF4D4D] drop-shadow-[4px_5px_0_#070A15]'
+                      ? 'font-numeric text-2xl sm:text-3xl text-[var(--coral)] drop-shadow-[4px_5px_0_var(--ink)]'
                       : 'font-display font-extrabold text-3xl sm:text-4xl text-[#FF4D4D] drop-shadow-[0_6px_20px_rgba(255,77,77,0.4)]',
                   ].join(' ')}
                 >
                   GAME OVER
                 </h2>
 
-                <div className="theme-panel p-4 sm:p-5 w-full flex flex-col gap-3 animate-gameover-panel relative">
+                <div
+                  style={
+                    theme === 'pixel'
+                      ? ({ '--frame-color': 'var(--coral)' } as React.CSSProperties)
+                      : undefined
+                  }
+                  className="theme-panel p-4 sm:p-5 w-full flex flex-col gap-3 animate-gameover-panel relative"
+                >
                   {isNewBest && controlMode === 'pose' && (
                     <div className="flex justify-center">
                       <span
                         className={[
-                          'theme-pill px-3 py-0.5 font-numeric text-[10px] sm:text-xs animate-new-best border',
+                          'theme-pill px-3 py-0.5 font-numeric text-xs animate-new-best border-2',
                           theme === 'pixel'
-                            ? 'bg-[#E8C27A] text-[#070A15] border-[#070A15]'
+                            ? 'bg-[var(--gold)] text-[var(--text-on-accent)] border-[var(--ink)]'
                             : 'bg-[#FBBF24] text-[#0B1126] border-[#FEF08A]',
                         ].join(' ')}
                       >
@@ -816,19 +846,19 @@ export const BirdGame: React.FC<BirdGameProps> = ({
 
                   <div className="theme-subpanel p-3 flex items-center justify-around gap-3">
                     <div className="flex flex-col">
-                      <span className="font-display font-bold text-[11px] sm:text-xs text-[var(--text-secondary)]">
+                      <span className="font-body font-extrabold text-xs text-[var(--text-secondary)]">
                         POSE ĐÃ VƯỢT
                       </span>
-                      <span className="font-numeric text-xl text-[var(--accent-primary)] mt-1">
+                      <span className="font-numeric text-xl text-[var(--gold)] mt-1">
                         {score}
                       </span>
                     </div>
                     <div className="w-px h-8 bg-[var(--border-subtle)]" />
                     <div className="flex flex-col">
-                      <span className="font-display font-bold text-[11px] sm:text-xs text-[var(--text-secondary)]">
+                      <span className="font-body font-extrabold text-xs text-[var(--text-secondary)]">
                         KỶ LỤC
                       </span>
-                      <span className="font-numeric text-xl text-[var(--text-primary)] mt-1">
+                      <span className="font-numeric text-xl text-[var(--gold)] mt-1">
                         {bestScore}
                       </span>
                     </div>

@@ -80,7 +80,7 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
           DEBUG (?debug=1) · Pose {targetPoseId}: {targetLabel}
         </span>
 
-        <div className="flex flex-wrap items-center gap-3 font-numeric text-[11px]">
+        <div className="flex flex-wrap items-center gap-3 font-numeric text-xs">
           <span className="text-[var(--text-primary)]">
             gameFps: {birdExtra ? birdExtra.fps : (perf?.gameFps ?? 0)}
           </span>
@@ -179,7 +179,7 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
       {/* Trạng thái Web Worker chi tiết */}
       <div className="px-2.5 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col gap-1 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-display font-bold text-[var(--text-secondary)]">
+          <span className="font-body font-extrabold text-[var(--text-secondary)]">
             Trạng thái Web Worker:
           </span>
           <span
@@ -197,11 +197,11 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
           </span>
         </div>
         {workerStatus === 'active' ? (
-          <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+          <p className="text-xs text-[var(--text-secondary)] leading-snug">
             Đã nạp vision_wasm_internal.js qua shim self.import và vượt qua khung tự kiểm tra 15s (1 Worker chung Face + Hand).
           </p>
         ) : (
-          <p className="text-[11px] text-[var(--accent-primary)] leading-snug">
+          <p className="text-xs text-[var(--accent-primary)] leading-snug">
             Lý do: {workerFallbackReason ?? 'Chưa khởi chạy Worker hoặc đang chạy ở luồng chính.'}
           </p>
         )}
@@ -245,23 +245,27 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
 
       {/* Khối ẢNH MEME (?debug=1) */}
       {(birdExtra || memeImageInfo) && (
-        <div className="px-2.5 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col gap-1 text-[11px]">
+        <div className="px-2.5 py-2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col gap-1 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-display font-bold text-[var(--accent-primary)]">
+            <span className="font-body font-extrabold text-[var(--accent-primary)]">
               ẢNH MEME (?debug=1)
             </span>
-            <span className="font-numeric">
+            <span className="font-body text-[var(--text-secondary)]">
               &lt;img&gt; vỡ:{' '}
               <strong
-                className={
+                className={[
+                  'font-numeric',
                   memeDiag.brokenImgCount === 0
                     ? 'text-[var(--accent-success)]'
-                    : 'text-[var(--accent-danger)]'
-                }
+                    : 'text-[var(--accent-danger)]',
+                ].join(' ')}
               >
                 {memeDiag.brokenImgCount}
               </strong>
-              {' · '}Blob: {memeDiag.activeBlobCount}
+              {' · '}Blob:{' '}
+              <span className="font-numeric text-[var(--text-primary)]">
+                {memeDiag.activeBlobCount}
+              </span>
             </span>
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[var(--text-secondary)]">
@@ -323,7 +327,7 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[var(--border-subtle)]">
           {/* Face Scores */}
           <div className="flex flex-col gap-1">
-            <p className="font-display font-bold text-xs text-[var(--accent-info)] mb-0.5">
+            <p className="font-body font-extrabold text-xs text-[var(--accent-info)] mb-0.5">
               BIỂU CẢM MẶT (cuối | luật | KNN)
             </p>
             {FACE_KEYS.map((key) => {
@@ -358,7 +362,7 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
                       {key}
                     </span>
                   </span>
-                  <span className="font-numeric text-[11px] text-[var(--accent-info)] shrink-0">
+                  <span className="font-numeric text-xs text-[var(--accent-info)] shrink-0">
                     {fmtPct(fin)} | {fmtPct(rul)} | {fmtPct(knn)}
                   </span>
                 </div>
@@ -368,7 +372,7 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
 
           {/* Hand Scores */}
           <div className="flex flex-col gap-1">
-            <p className="font-display font-bold text-xs text-[var(--accent-info)] mb-0.5">
+            <p className="font-body font-extrabold text-xs text-[var(--accent-info)] mb-0.5">
               ĐỘNG TÁC TAY (cuối | luật | KNN)
               {targetHandKey === null ? ' · Đang bỏ qua (Pose 1)' : ''}
             </p>
@@ -405,7 +409,7 @@ export const PoseDebugPanel: React.FC<PoseDebugPanelProps> = React.memo(({
                       {key}
                     </span>
                   </span>
-                  <span className="font-numeric text-[11px] text-[var(--accent-info)] shrink-0">
+                  <span className="font-numeric text-xs text-[var(--accent-info)] shrink-0">
                     {fmtPct(fin)} | {fmtPct(rul)} | {fmtPct(knn)}
                   </span>
                 </div>

@@ -23,6 +23,10 @@ export const PixelBar: React.FC<PixelBarProps> = ({
   const thresholdPercent = Math.round(threshold * 100);
   const totalSegments = 20;
   const activeSegments = Math.round(clamped * totalSegments);
+  const thresholdIdx = Math.min(
+    totalSegments - 1,
+    Math.max(0, Math.round(threshold * totalSegments) - 1)
+  );
   const isPass = clamped >= threshold;
   const isWarm = clamped >= threshold * 0.65 && !isPass;
 
@@ -36,11 +40,10 @@ export const PixelBar: React.FC<PixelBarProps> = ({
           : 'TIẾP TỤC!';
 
   const getPixelSegmentBg = (active: boolean) => {
-    if (!active) return 'bg-[#0C1020]';
-    if (mode === 'loading') return 'bg-[#62B6F7]';
-    if (isPass) return 'bg-[#34D3A0]';
-    if (isWarm) return 'bg-[#E8C27A]';
-    return 'bg-[#34D3A0]/75';
+    if (!active) return 'bg-[var(--panel)]';
+    if (mode === 'loading') return 'bg-[var(--sky)]';
+    if (isPass) return 'bg-[var(--green)]';
+    return 'bg-[var(--coral)]';
   };
 
   return (
@@ -48,8 +51,8 @@ export const PixelBar: React.FC<PixelBarProps> = ({
       <div className="flex items-center justify-between gap-3 mb-2.5">
         <span
           className={[
-            'font-display font-bold text-sm sm:text-base text-[var(--text-primary)]',
-            theme === 'navy' ? 'uppercase tracking-[0.07em] text-xs sm:text-sm' : '',
+            'font-body font-extrabold text-sm sm:text-base text-[var(--text)]',
+            theme === 'navy' ? 'uppercase tracking-[0.07em] text-xs sm:text-sm' : 'tracking-[0.04em]',
           ].join(' ')}
         >
           {label ?? 'ĐỘ GIỐNG'}
@@ -59,18 +62,18 @@ export const PixelBar: React.FC<PixelBarProps> = ({
           {mode !== 'loading' && (
             <span
               className={[
-                'font-display font-bold text-xs sm:text-sm',
+                'font-body font-extrabold text-xs sm:text-sm',
                 isPass
-                  ? 'text-[var(--accent-success)]'
+                  ? 'text-[var(--green)]'
                   : isWarm
-                    ? 'text-[var(--accent-primary)]'
-                    : 'text-[var(--text-secondary)]',
+                    ? 'text-[var(--gold)]'
+                    : 'text-[var(--coral)]',
               ].join(' ')}
             >
               {statusLabel}
             </span>
           )}
-          <span className="font-numeric text-xs sm:text-sm text-[var(--accent-primary)]">
+          <span className="font-numeric text-xs sm:text-sm text-[var(--gold)]">
             {percent.toFixed(1)}%
           </span>
         </div>
@@ -78,16 +81,18 @@ export const PixelBar: React.FC<PixelBarProps> = ({
 
       {/* Bar Track: Segmented XP blocks in Pixel, Smooth Gradient Bar in Navy */}
       {theme === 'pixel' ? (
-        <div className="relative p-1.5 bg-[#0C1020] border-[3px] border-[#070A15] rounded-[8px] shadow-[3px_4px_0_#070A15]">
+        <div className="relative p-1.5 bg-[var(--bg)] border-[3px] border-[var(--ink)] rounded-[var(--radius-md)] shadow-[var(--shadow-hard-sm)]">
           <div className="grid grid-cols-20 gap-1 h-6 sm:h-7">
             {Array.from({ length: totalSegments }).map((_, idx) => {
               const active = idx < activeSegments;
+              const isThresholdCell = showThreshold && idx === thresholdIdx;
               return (
                 <div
                   key={idx}
                   className={[
                     'h-full rounded-[2px] transition-colors duration-100',
                     getPixelSegmentBg(active),
+                    isThresholdCell ? 'ring-2 ring-inset ring-[var(--gold)]' : '',
                   ].join(' ')}
                 />
               );
@@ -96,11 +101,11 @@ export const PixelBar: React.FC<PixelBarProps> = ({
 
           {showThreshold && (
             <div
-              className="absolute top-[-3px] bottom-[-3px] w-1 bg-[#E8C27A] border-x border-[#070A15] pointer-events-none"
+              className="absolute top-[-3px] bottom-[-3px] w-1 bg-[var(--gold)] border-x border-[var(--ink)] pointer-events-none"
               style={{ left: `${thresholdPercent}%` }}
               aria-hidden="true"
             >
-              <div className="absolute -top-6 -translate-x-1/2 font-numeric text-[9px] text-[#070A15] bg-[#E8C27A] px-1.5 py-0.5 rounded-[4px] border-2 border-[#070A15] whitespace-nowrap">
+              <div className="absolute -top-6 -translate-x-1/2 font-numeric text-xs text-[var(--text-on-accent)] bg-[var(--gold)] px-1.5 py-0.5 rounded-[var(--radius-xs)] border-2 border-[var(--ink)] whitespace-nowrap shadow-[var(--shadow-hard-sm)]">
                 {thresholdPercent}%
               </div>
             </div>
@@ -126,7 +131,7 @@ export const PixelBar: React.FC<PixelBarProps> = ({
               style={{ left: `${thresholdPercent}%` }}
               aria-hidden="true"
             >
-              <div className="absolute -top-6 -translate-x-1/2 font-numeric font-bold text-[11px] text-[#0B1126] bg-[#FBBF24] px-2 py-0.5 rounded-full whitespace-nowrap shadow-sm">
+              <div className="absolute -top-6 -translate-x-1/2 font-numeric font-bold text-xs text-[#0B1126] bg-[#FBBF24] px-2 py-0.5 rounded-full whitespace-nowrap shadow-sm">
                 {thresholdPercent}%
               </div>
             </div>

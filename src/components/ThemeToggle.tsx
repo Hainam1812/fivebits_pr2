@@ -23,8 +23,7 @@ export const ThemeToggle: React.FC = () => {
         aria-pressed={theme === 'pixel'}
         className={[
           'font-display text-xs sm:text-sm px-2.5 sm:px-3 min-h-[32px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150',
-          'rounded-[calc(var(--radius-control)-3px)]',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-info)]',
+          'rounded-[var(--radius-sm)] pixel-focus focus-visible:outline-none',
           theme === 'pixel'
             ? 'theme-btn-active-tab font-bold'
             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-semibold',
@@ -38,8 +37,7 @@ export const ThemeToggle: React.FC = () => {
         aria-pressed={theme === 'navy'}
         className={[
           'font-display text-xs sm:text-sm px-2.5 sm:px-3 min-h-[32px] whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150',
-          'rounded-[calc(var(--radius-control)-3px)]',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-info)]',
+          'rounded-[var(--radius-sm)] pixel-focus focus-visible:outline-none',
           theme === 'navy'
             ? 'theme-btn-active-tab font-bold'
             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-semibold',

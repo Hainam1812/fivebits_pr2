@@ -171,10 +171,9 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
   }, [meme.poseId, meme.id, meme.image, memeChangeSeq, pillarScore]);
 
   const getPixelSegmentColor = (active: boolean) => {
-    if (!active) return 'bg-[#0C1020]';
-    if (isPass) return 'bg-[#34D3A0]';
-    if (clamped >= threshold * 0.65) return 'bg-[#E8C27A]';
-    return 'bg-[#62B6F7]';
+    if (!active) return 'bg-[var(--panel)]';
+    if (isPass) return 'bg-[var(--green)]';
+    return 'bg-[var(--coral)]';
   };
 
   const imgBoxScale = MEME_IMAGE_CONFIG.BIRD_CARD_SCALE;
@@ -189,26 +188,26 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
       className={[
         'w-full p-2 sm:p-2.5 flex flex-col gap-1.5 overflow-hidden',
         theme === 'pixel'
-          ? 'bg-[#161B33]/95 border-[3px] rounded-[8px] shadow-[3px_4px_0_#070A15]'
+          ? 'bg-[var(--panel)]/95 border-[3px] rounded-[var(--radius-md)] shadow-[var(--shadow-hard-sm)]'
           : 'bg-[#12183A]/92 border rounded-[14px] shadow-[0_6px_20px_rgba(0,0,0,0.45)]',
         isPass
-          ? 'border-[var(--accent-success)]'
+          ? 'border-[var(--green)]'
           : theme === 'pixel'
-            ? 'border-[#070A15]'
+            ? 'border-[var(--ink)]'
             : 'border-[rgba(251,191,36,0.38)]',
       ].join(' ')}
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-1">
-        <span className="font-body font-bold text-[10px] sm:text-[11px] text-[var(--text-secondary)] truncate">
+        <span className="font-body font-bold text-xs text-[var(--muted)] truncate">
           MEME HIỆN TẠI
         </span>
         {!isSpaceMode && inGracePeriod ? (
-          <span className="font-body font-bold text-[9px] sm:text-[10px] text-[var(--accent-info)] shrink-0">
+          <span className="font-body font-bold text-xs text-[var(--sky)] shrink-0">
             ĐỔI POSE
           </span>
         ) : isPass ? (
-          <span className="font-body font-bold text-[9px] sm:text-[10px] text-[var(--accent-success)] shrink-0">
+          <span className="font-body font-bold text-xs text-[var(--green)] shrink-0">
             BAY LÊN!
           </span>
         ) : null}
@@ -225,9 +224,9 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
             height: `clamp(36px, calc(5.8cqw * ${imgBoxScale}), ${imgMaxPx}px)`,
           }}
           className={[
-            'shrink-0 flex items-center justify-center p-1 bg-[var(--bg-canvas)] overflow-hidden',
+            'shrink-0 flex items-center justify-center p-1 bg-[var(--bg)] overflow-hidden',
             theme === 'pixel'
-              ? 'border-2 border-[#070A15] rounded-[6px]'
+              ? 'border-2 border-[var(--ink)] rounded-[var(--radius-sm)]'
               : 'border border-[rgba(148,163,255,0.28)] rounded-[10px]',
           ].join(' ')}
         >
@@ -258,7 +257,7 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
           />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="font-display font-bold text-[11px] sm:text-xs text-[var(--accent-primary)] leading-tight line-clamp-2">
+          <p className="font-body font-extrabold text-xs text-[var(--accent-primary)] leading-tight line-clamp-2">
             {meme.label}
           </p>
         </div>
@@ -267,12 +266,12 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
       {/* Thanh độ giống chính + vạch ngưỡng đọc từ POSE_CONFIG.THRESHOLD */}
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-1">
-          <span className="font-body font-semibold text-[10px] text-[var(--text-secondary)]">
+          <span className="font-body font-semibold text-xs text-[var(--text-secondary)]">
             Độ giống
           </span>
           <span
             className={[
-              'font-numeric text-[10px] sm:text-[11px]',
+              'font-numeric text-xs',
               isSpaceMode
                 ? 'text-[var(--text-secondary)]'
                 : isPass
@@ -285,21 +284,28 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
         </div>
 
         {theme === 'pixel' ? (
-          <div className="relative p-1 bg-[#0C1020] border-2 border-[#070A15] rounded-[5px]">
+          <div className="relative p-1 bg-[var(--bg)] border-2 border-[var(--ink)] rounded-[var(--radius-xs)]">
             <div className="grid grid-cols-10 gap-0.5 h-2">
-              {Array.from({ length: totalSegments }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className={[
-                    'h-full rounded-[1px] transition-colors duration-100',
-                    getPixelSegmentColor(idx < activeSegments),
-                  ].join(' ')}
-                />
-              ))}
+              {Array.from({ length: totalSegments }).map((_, idx) => {
+                const thrIdx = Math.min(
+                  totalSegments - 1,
+                  Math.max(0, Math.round(threshold * totalSegments) - 1)
+                );
+                return (
+                  <div
+                    key={idx}
+                    className={[
+                      'h-full rounded-[1px] transition-colors duration-100',
+                      getPixelSegmentColor(idx < activeSegments),
+                      idx === thrIdx ? 'ring-1 ring-inset ring-[var(--gold)]' : '',
+                    ].join(' ')}
+                  />
+                );
+              })}
             </div>
             <div
               aria-hidden="true"
-              className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[#E8C27A] pointer-events-none"
+              className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[var(--gold)] pointer-events-none"
               style={{ left: `${thresholdPercent}%` }}
             />
           </div>
@@ -328,16 +334,16 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
       {/* Hai thanh phụ MẶT / TAY (Pose 1 chỉ dùng mặt) */}
       <div className="grid grid-cols-2 gap-1.5 pt-0.5">
         <div className={poseNeedsHand ? 'flex flex-col gap-0.5' : 'col-span-2 flex flex-col gap-0.5'}>
-          <div className="flex items-center justify-between text-[9px] leading-none">
-            <span className="font-body font-bold text-[var(--text-secondary)]">
+          <div className="flex items-center justify-between text-xs leading-none">
+            <span className="font-body font-bold text-[var(--muted)]">
               MẶT
             </span>
             <span
               className={[
-                'font-numeric text-[8px]',
+                'font-numeric text-xs',
                 !isSpaceMode && faceOk
-                  ? 'text-[var(--accent-success)]'
-                  : 'text-[var(--accent-info)]',
+                  ? 'text-[var(--green)]'
+                  : 'text-[var(--coral)]',
               ].join(' ')}
             >
               {isSpaceMode
@@ -345,19 +351,19 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
                 : `${Math.round(Math.max(0, Math.min(1, faceScore)) * 100)}%`}
             </span>
           </div>
-          <div className="relative h-1.5 w-full rounded bg-[#0C1020] overflow-visible border border-[var(--border-subtle)]">
+          <div className="relative h-1.5 w-full rounded-[2px] bg-[var(--bg)] overflow-visible border border-[var(--border-subtle)]">
             <div className="w-full h-full overflow-hidden rounded-[inherit]">
               <div
                 className="w-full h-full origin-left transition-transform duration-100"
                 style={{
                   transform: `scaleX(${isSpaceMode ? 0 : Math.max(0, Math.min(1, faceScore))})`,
-                  backgroundColor: !isSpaceMode && faceOk ? '#34D3A0' : '#62B6F7',
+                  backgroundColor: !isSpaceMode && faceOk ? 'var(--green)' : 'var(--coral)',
                 }}
               />
             </div>
             <div
               aria-hidden="true"
-              className="absolute -top-0.5 -bottom-0.5 w-[1.5px] bg-[#E8C27A] pointer-events-none"
+              className="absolute -top-0.5 -bottom-0.5 w-[1.5px] bg-[var(--gold)] pointer-events-none"
               style={{ left: `${Math.round(Math.max(0, Math.min(1, faceThr)) * 100)}%` }}
             />
           </div>
@@ -365,16 +371,16 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
 
         {poseNeedsHand ? (
           <div className="flex flex-col gap-0.5">
-            <div className="flex items-center justify-between text-[9px] leading-none">
-              <span className="font-body font-bold text-[var(--text-secondary)]">
+            <div className="flex items-center justify-between text-xs leading-none">
+              <span className="font-body font-bold text-[var(--muted)]">
                 TAY
               </span>
               <span
                 className={[
-                  'font-numeric text-[8px]',
+                  'font-numeric text-xs',
                   !isSpaceMode && handOk
-                    ? 'text-[var(--accent-success)]'
-                    : 'text-[var(--accent-info)]',
+                    ? 'text-[var(--green)]'
+                    : 'text-[var(--coral)]',
                 ].join(' ')}
               >
                 {isSpaceMode || handScore === null
@@ -382,7 +388,7 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
                   : `${Math.round(Math.max(0, Math.min(1, handScore)) * 100)}%`}
               </span>
             </div>
-            <div className="relative h-1.5 w-full rounded bg-[#0C1020] overflow-visible border border-[var(--border-subtle)]">
+            <div className="relative h-1.5 w-full rounded-[2px] bg-[var(--bg)] overflow-visible border border-[var(--border-subtle)]">
               <div className="w-full h-full overflow-hidden rounded-[inherit]">
                 <div
                   className="w-full h-full origin-left transition-transform duration-100"
@@ -392,19 +398,19 @@ export const MemeCard: React.FC<MemeCardProps> = React.memo(({
                         ? 0
                         : Math.max(0, Math.min(1, handScore))
                     })`,
-                    backgroundColor: !isSpaceMode && handOk ? '#34D3A0' : '#62B6F7',
+                    backgroundColor: !isSpaceMode && handOk ? 'var(--green)' : 'var(--coral)',
                   }}
                 />
               </div>
               <div
                 aria-hidden="true"
-                className="absolute -top-0.5 -bottom-0.5 w-[1.5px] bg-[#E8C27A] pointer-events-none"
+                className="absolute -top-0.5 -bottom-0.5 w-[1.5px] bg-[var(--gold)] pointer-events-none"
                 style={{ left: `${Math.round(Math.max(0, Math.min(1, handThr)) * 100)}%` }}
               />
             </div>
           </div>
         ) : (
-          <p className="col-span-2 font-body font-semibold text-[9px] text-[var(--accent-info)] leading-tight">
+          <p className="col-span-2 font-body font-semibold text-xs text-[var(--sky)] leading-tight">
             Chỉ cần biểu cảm
           </p>
         )}

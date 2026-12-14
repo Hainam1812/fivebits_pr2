@@ -171,7 +171,7 @@ export const BeatAudioCalibration: React.FC<BeatAudioCalibrationProps> = ({
     <div className="theme-subpanel p-3.5 flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="font-display font-bold text-sm text-[var(--text-primary)]">
+          <p className="font-body font-extrabold text-sm text-[var(--text-primary)]">
             Hiệu chuẩn độ trễ âm thanh (Offset)
           </p>
           <p className="font-body text-xs text-[var(--text-secondary)]">
@@ -185,7 +185,7 @@ export const BeatAudioCalibration: React.FC<BeatAudioCalibrationProps> = ({
 
       {/* Thanh trượt chỉnh tay ±300ms */}
       <div className="flex items-center gap-3">
-        <span className="font-numeric text-[10px] text-[var(--text-muted)]">-300</span>
+        <span className="font-numeric text-xs text-[var(--muted)]">-300</span>
         <input
           type="range"
           min={BEAT_CONFIG.AUDIO_OFFSET_MIN}
@@ -194,16 +194,16 @@ export const BeatAudioCalibration: React.FC<BeatAudioCalibrationProps> = ({
           value={audioOffsetMs}
           aria-label="Độ trễ âm thanh (ms)"
           onChange={(e) => onChangeOffset(Number(e.target.value))}
-          className="flex-1 accent-[var(--accent-primary)] cursor-pointer"
+          className="flex-1 accent-[var(--gold)] cursor-pointer"
         />
-        <span className="font-numeric text-[10px] text-[var(--text-muted)]">+300</span>
+        <span className="font-numeric text-xs text-[var(--muted)]">+300</span>
         <button
           type="button"
           onClick={() => {
             sfx.playClick();
             onChangeOffset(0);
           }}
-          className="px-2 py-1 text-xs font-display font-bold rounded-[var(--radius-control)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]"
+          className="px-2 py-1 text-xs font-numeric font-bold rounded-[var(--radius-sm)] border-2 border-[var(--ink)] bg-[var(--panel-2)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--gold)] cursor-pointer pixel-focus focus-visible:outline-none"
         >
           0ms
         </button>
@@ -220,13 +220,13 @@ export const BeatAudioCalibration: React.FC<BeatAudioCalibrationProps> = ({
               <span
                 key={beatNum}
                 className={[
-                  'w-5 h-5 flex items-center justify-center font-numeric text-[10px] border transition-transform',
-                  theme === 'pixel' ? 'rounded-[4px]' : 'rounded-full',
+                  'w-6 h-6 flex items-center justify-center font-numeric text-xs border-2 transition-transform',
+                  theme === 'pixel' ? 'rounded-[var(--radius-xs)]' : 'rounded-full',
                   active
-                    ? 'bg-[var(--accent-primary)] text-[#070A15] border-[var(--accent-primary)] scale-110'
+                    ? 'bg-[var(--gold)] text-[var(--text-on-accent)] border-[var(--gold-deep)] scale-110'
                     : passed
-                      ? 'bg-[var(--accent-success)]/25 text-[var(--accent-success)] border-[var(--accent-success)]'
-                      : 'bg-[var(--bg-canvas)] text-[var(--text-muted)] border-[var(--border-subtle)]',
+                      ? 'bg-[var(--green)]/25 text-[var(--green)] border-[var(--green)]'
+                      : 'bg-[var(--bg)] text-[var(--muted)] border-[var(--ink)]',
                 ].join(' ')}
               >
                 {beatNum}

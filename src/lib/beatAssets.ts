@@ -172,14 +172,14 @@ export interface BeatStageDef {
 export const BEAT_STAGES: BeatStageDef[] = [
   {
     songId: 'tutorial-beat',
-    title: 'TUTORIAL BEAT',
+    title: 'TUTORIAL · BÂNG KHUÂNG',
     bg: 1,
     monster: 0,
     players: [{ p: 1, x: 172 }],
   },
   {
     songId: 'pixel-groove',
-    title: 'PIXEL GROOVE',
+    title: 'BEAUTY AND A BEAT',
     bg: 3,
     monster: 1,
     players: [{ p: 2, x: 172, feet: 129 }],
@@ -187,14 +187,14 @@ export const BEAT_STAGES: BeatStageDef[] = [
   },
   {
     songId: 'meme-rush',
-    title: 'MEME RUSH',
+    title: '2 PHÚT HƠN',
     bg: 6,
     monster: 2,
     players: [{ p: 0, x: 172 }],
   },
   {
     songId: 'love-play',
-    title: 'LOVE PLAY',
+    title: 'LOVE GAME',
     bg: 4,
     monster: -1,
     players: [

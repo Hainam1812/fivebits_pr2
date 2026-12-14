@@ -20,6 +20,7 @@ import {
   getChartDurationMs,
   validateChart,
 } from '../lib/beatCharts';
+import { beatMusic } from '../lib/beatMusic';
 import {
   createBeatParticlePool,
   drawBeatTrackFrame,
@@ -85,6 +86,7 @@ interface BeatGameProps {
   muted: boolean;
   shortcutsDisabled?: boolean;
   onActivePlayChange?: (active: boolean) => void;
+  onMediaActiveChange?: (active: boolean) => void;
   onExitToMimic: () => void;
 }
 
@@ -268,17 +270,17 @@ const BeatPoseMemeImg: React.FC<BeatPoseMemeImgProps> = React.memo(
 );
 
 const RANK_COLORS: Record<BeatRank, string> = {
-  S: 'text-[#ffd86a]',
-  A: 'text-[#5aff8c]',
-  B: 'text-[#8ae8ff]',
-  C: 'text-[#ffb86c]',
-  D: 'text-[#ff5a6a]',
+  S: 'text-[var(--gold)]',
+  A: 'text-[var(--green)]',
+  B: 'text-[var(--sky)]',
+  C: 'text-[var(--coral)]',
+  D: 'text-[var(--rose)]',
 };
 
 const DIFF_CHOICES: Array<{ id: BeatDifficulty; label: string; color: string }> = [
-  { id: 'easy', label: 'DỄ', color: '#5aff8c' },
-  { id: 'normal', label: 'THƯỜNG', color: '#ffd86a' },
-  { id: 'hard', label: 'KHÓ', color: '#ff5a6a' },
+  { id: 'easy', label: 'DỄ', color: 'var(--green)' },
+  { id: 'normal', label: 'THƯỜNG', color: 'var(--gold)' },
+  { id: 'hard', label: 'KHÓ', color: 'var(--rose)' },
 ];
 
 const DIFF_LABELS: Record<BeatDifficulty, string> = {
@@ -313,6 +315,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
   muted,
   shortcutsDisabled = false,
   onActivePlayChange,
+  onMediaActiveChange,
   onExitToMimic,
 }) => {
   const { theme } = useTheme();
@@ -619,6 +622,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
   const bitmapRebuildTimerRef = useRef<number | null>(null);
   const lastBitmapTargetPxRef = useRef(0);
   const sessionPreparedRef = useRef(false);
+  const songRunNonceRef = useRef(0);
 
   const clearStageTimers = useCallback(() => {
     for (const id of stageTimersRef.current) {
@@ -639,16 +643,21 @@ export const BeatGame: React.FC<BeatGameProps> = ({
   // Sync mute & settings
   useEffect(() => {
     chiptune.setMuted(muted);
+    beatMusic.setMuted(muted);
   }, [muted]);
 
   useEffect(() => {
     chiptune.setVolume(beatSettings.volume);
+    beatMusic.setVolume(beatSettings.volume);
     audioClockRef.current?.setAudioOffsetMs(beatSettings.audioOffsetMs);
   }, [beatSettings.volume, beatSettings.audioOffsetMs]);
 
   useEffect(() => {
     onActivePlayChange?.(screenPhase === 'PLAYING');
-  }, [screenPhase, onActivePlayChange]);
+    onMediaActiveChange?.(
+      screenPhase === 'PLAYING' || screenPhase === 'POSE_CHECK'
+    );
+  }, [screenPhase, onActivePlayChange, onMediaActiveChange]);
 
   const updateBeatSettings = useCallback((patch: Partial<BeatSettings>) => {
     setBeatSettings((prev) => {
@@ -1195,6 +1204,8 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
   const finishRun = useCallback(
     (cleared: boolean) => {
+      songRunNonceRef.current += 1;
+      beatMusic.stop();
       audioClockRef.current?.stop();
       clearStageTimers();
       if (rafIdRef.current !== null) {
@@ -1295,12 +1306,18 @@ export const BeatGame: React.FC<BeatGameProps> = ({
   // Bắt đầu chơi: Zoom vào TV -> Fade #full -> 3-2-1-GO!
   // =========================================================================
   const startSongRun = useCallback(async () => {
+    songRunNonceRef.current += 1;
+    const runNonce = songRunNonceRef.current;
+    beatMusic.stop();
     clearStageTimers();
     const { ctx, blocked } = await unlockSharedAudioContext();
     setAudioBlocked(blocked);
     if (!ctx) return;
 
     const chart = activeChartRef.current;
+    const preloadedTrackPromise = beatMusic.hasTrack(chart.id)
+      ? beatMusic.preload(ctx, chart.id)
+      : null;
     const totalMs = getChartDurationMs(chart);
     totalSongMsRef.current = totalMs;
 
@@ -1399,28 +1416,45 @@ export const BeatGame: React.FC<BeatGameProps> = ({
     });
 
     scheduleStageTimer(zoomDur, () => {
-      if (screenPhaseRef.current !== 'PLAYING') return;
-      setFullSceneOn(true);
-      subPhaseRef.current = 'COUNTDOWN';
-      setHud((prev) => ({ ...prev, subPhase: 'COUNTDOWN' }));
-
-      chiptune.setMuted(muted);
-      chiptune.setVolume(beatSettingsRef.current.volume);
-      chiptune.prepareSong(ctx, chart, totalMs, -BEAT_CONFIG.COUNTDOWN_BEATS);
-
-      const clock = audioClockRef.current!;
-      clock.setAudioOffsetMs(beatSettingsRef.current.audioOffsetMs);
-      const msPerBeat = 60000 / chart.bpm;
-      clock.start(ctx, 0.25, -BEAT_CONFIG.COUNTDOWN_BEATS * msPerBeat, () => {
-        chiptune.scheduleLookahead(clock, 150);
-      });
-
-      // Sau khi #full fade in xong (450ms), gỡ #tvScene khỏi DOM để không giữ trùng GIF
-      scheduleStageTimer(480, () => {
-        if (screenPhaseRef.current === 'PLAYING' && endingSequenceRef.current === 'NONE') {
-          setMountTvScene(false);
+      void (async () => {
+        const trackBuf = preloadedTrackPromise ? await preloadedTrackPromise : null;
+        if (screenPhaseRef.current !== 'PLAYING' || songRunNonceRef.current !== runNonce) {
+          return;
         }
-      });
+        setFullSceneOn(true);
+        subPhaseRef.current = 'COUNTDOWN';
+        setHud((prev) => ({ ...prev, subPhase: 'COUNTDOWN' }));
+
+        const useRealTrack = Boolean(trackBuf);
+        chiptune.setMuted(muted);
+        beatMusic.setMuted(muted);
+        chiptune.setVolume(beatSettingsRef.current.volume);
+        beatMusic.setVolume(beatSettingsRef.current.volume);
+        chiptune.prepareSong(
+          ctx,
+          chart,
+          totalMs,
+          -BEAT_CONFIG.COUNTDOWN_BEATS,
+          !useRealTrack
+        );
+
+        const clock = audioClockRef.current!;
+        clock.setAudioOffsetMs(beatSettingsRef.current.audioOffsetMs);
+        const msPerBeat = 60000 / chart.bpm;
+        const startCtxSec = clock.start(ctx, 0.25, -BEAT_CONFIG.COUNTDOWN_BEATS * msPerBeat, () => {
+          chiptune.scheduleLookahead(clock, 150);
+        });
+        if (useRealTrack && trackBuf) {
+          beatMusic.startSynced(ctx, chart.id, startCtxSec, trackBuf);
+        }
+
+        // Sau khi #full fade in xong (450ms), gỡ #tvScene khỏi DOM để không giữ trùng GIF
+        scheduleStageTimer(480, () => {
+          if (screenPhaseRef.current === 'PLAYING' && endingSequenceRef.current === 'NONE') {
+            setMountTvScene(false);
+          }
+        });
+      })();
     });
   }, [clearStageTimers, muted, scheduleStageTimer]);
 
@@ -1505,6 +1539,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
     clearStageTimers();
     subPhaseRef.current = 'PAUSED';
     setHud((prev) => ({ ...prev, subPhase: 'PAUSED' }));
+    beatMusic.stop();
     await audioClockRef.current?.pause();
   }, [clearStageTimers]);
 
@@ -1535,6 +1570,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       const clock = audioClockRef.current;
       if (clock) {
         await clock.resume(0, () => chiptune.scheduleLookahead(clock, 150));
+        const resumeCtx = clock.getContext();
+        const chartId = activeChartRef.current.id;
+        if (resumeCtx && beatMusic.hasTrack(chartId)) {
+          beatMusic.startSynced(resumeCtx, chartId, clock.getStartContextTime());
+        }
       }
       subPhaseRef.current = 'ACTIVE';
       setHud((prev) => ({ ...prev, subPhase: 'ACTIVE', countdownText: '' }));
@@ -1775,6 +1815,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
         cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
       }
+      beatMusic.stop();
       audioClockRef.current?.stop();
     };
   }, [screenPhase, hasValidPoseForTap, applyConfirmedJudgment, finishRun]);
@@ -2030,6 +2071,8 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       if (rafIdRef.current !== null) cancelAnimationFrame(rafIdRef.current);
       if (staticRafRef.current !== null) cancelAnimationFrame(staticRafRef.current);
       if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+      songRunNonceRef.current += 1;
+      beatMusic.stop();
       audioClockRef.current?.stop();
       releaseBeatCameraAndRestoreEngine();
       closeNoteBitmaps();
@@ -2037,11 +2080,20 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       sessionPreparedRef.current = false;
       revokeAllBeatAssetUrls();
       onActivePlayChange?.(false);
+      onMediaActiveChange?.(false);
     };
-  }, [clearStageTimers, closeNoteBitmaps, releaseBeatCameraAndRestoreEngine, onActivePlayChange]);
+  }, [
+    clearStageTimers,
+    closeNoteBitmaps,
+    releaseBeatCameraAndRestoreEngine,
+    onActivePlayChange,
+    onMediaActiveChange,
+  ]);
 
   const handleBackToSelect = useCallback(() => {
+    songRunNonceRef.current += 1;
     clearStageTimers();
+    beatMusic.stop();
     audioClockRef.current?.stop();
     setBoomActive(false);
     setEndingSequence('NONE');
@@ -2149,10 +2201,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       >
         <div className="theme-panel p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display font-extrabold text-xl sm:text-2xl text-[#ffd86a]">
+            <h1 className="font-body font-extrabold text-xl sm:text-2xl text-[var(--gold)]">
               KIỂM TRA POSE · {activeChart.title}
             </h1>
-            <p className="font-body text-xs sm:text-sm text-[var(--text-secondary)]">
+            <p className="font-body text-xs sm:text-sm text-[var(--muted)]">
               Thử biểu cảm và động tác tay trước khi vào trận ({DIFF_LABELS[activeChart.difficulty]} · {activeChart.bpm} BPM).
             </p>
           </div>
@@ -2175,10 +2227,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
         </div>
 
         {isLowPerfFallback && (
-          <div className="theme-subpanel p-3 border-[var(--accent-warn)] flex items-start gap-2.5 text-xs font-body">
+          <div className="theme-subpanel p-3 border-[var(--coral)] flex items-start gap-2.5 text-xs font-body">
             <PixelWarningIcon size={18} className="mt-0.5" />
-            <span className="text-[var(--text-secondary)]">
-              <strong className="text-[var(--accent-warn)]">
+            <span className="text-[var(--muted)]">
+              <strong className="text-[var(--coral)]">
                 Nhận diện đang chạy {poseCheckInfo.delegate === 'CPU' ? 'CPU' : 'luồng chính'}:
               </strong>{' '}
               nên đóng bớt ứng dụng nặng hoặc chọn Chế độ thử (phím 1–5 + Space).
@@ -2187,7 +2239,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
         )}
 
         {cameraErrorText && (
-          <div className="theme-subpanel p-3 border-[var(--accent-warn)] flex items-center gap-2 text-xs text-[var(--accent-warn)] font-body font-semibold">
+          <div className="theme-subpanel p-3 border-[var(--coral)] flex items-center gap-2 text-xs text-[var(--coral)] font-body font-semibold">
             <PixelWarningIcon size={16} />
             <span>{cameraErrorText}</span>
           </div>
@@ -2195,7 +2247,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
           <div className="md:col-span-5 theme-panel p-4 flex flex-col gap-3">
-            <div className="relative w-full aspect-[4/3] overflow-hidden rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-[var(--border-ink)] bg-[#0C1020]">
+            <div className="relative w-full aspect-[4/3] overflow-hidden rounded-[var(--radius-sm)] border-[3px] border-[var(--gold)] bg-[var(--scrim)] shadow-[var(--shadow-hard-sm)]">
               {!testMode ? (
                 <>
                   <video
@@ -2213,19 +2265,19 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     ].join(' ')}
                   />
                   {(!cameraReady || modelState.isLoading) && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0C1020]/85 text-center p-3 gap-1.5">
-                      <span className="font-display font-bold text-sm text-[var(--accent-info)]">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-[var(--scrim)]/85 text-center p-3 gap-1.5">
+                      <span className="font-body font-extrabold text-sm text-[var(--sky)]">
                         {modelState.isLoading ? 'Đang nạp model nhận diện...' : 'Đang bật camera...'}
                       </span>
-                      <span className="font-body text-xs text-[var(--text-secondary)]">
+                      <span className="font-body text-xs text-[var(--muted)]">
                         Hoặc bấm nút Chơi thử không camera bên dưới.
                       </span>
                     </div>
                   )}
                 </>
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center gap-2 bg-[#0C1020]">
-                  <span className="font-numeric text-xs text-[#ffd86a]">
+                <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center gap-2 bg-[var(--scrim)]">
+                  <span className="font-body font-extrabold text-xs tracking-[0.05em] text-[var(--gold)]">
                     CHẾ ĐỘ THỬ (PHÍM 1–5)
                   </span>
                   {seenMeme && (
@@ -2236,7 +2288,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       className="w-16 h-16 pixelated"
                     />
                   )}
-                  <span className="font-body text-xs text-[var(--text-secondary)]">
+                  <span className="font-body text-xs text-[var(--muted)]">
                     Bấm phím 1–5 hoặc chạm thẻ pose bên cạnh.
                   </span>
                 </div>
@@ -2245,10 +2297,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
             <div
               className={[
-                'px-3 py-2 rounded-[var(--radius-control)] border text-xs font-body font-bold flex items-center justify-between gap-2',
+                'px-3 py-2 rounded-[var(--radius-sm)] border-2 text-xs font-body font-bold flex items-center justify-between gap-2',
                 seenMeme
-                  ? 'bg-[var(--accent-success)]/15 border-[var(--accent-success)] text-[var(--accent-success)]'
-                  : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-muted)]',
+                  ? 'bg-[var(--green)]/15 border-[var(--green)] text-[var(--green)]'
+                  : 'bg-[var(--bg)] border-[var(--ink)] text-[var(--muted)]',
               ].join(' ')}
             >
               <span className="truncate">
@@ -2281,10 +2333,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
           <div className="md:col-span-7 theme-panel p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-sm sm:text-base text-[var(--text-primary)]">
+              <h2 className="font-body font-extrabold text-sm sm:text-base text-[var(--text)]">
                 5 POSE CỦA BỘ NHẬN DIỆN
               </h2>
-              <span className="font-body text-xs text-[var(--text-secondary)]">
+              <span className="font-body text-xs text-[var(--muted)]">
                 Bài này dùng {activeChart.lanes.length} làn: [{activeChart.lanes.join(', ')}]
               </span>
             </div>
@@ -2309,13 +2361,13 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       }
                     }}
                     className={[
-                      'text-left p-2.5 flex items-center gap-3 rounded-[var(--radius-control)] border transition-all min-h-[60px]',
+                      'text-left p-2.5 flex items-center gap-3 rounded-[var(--radius-sm)] border-2 transition-colors min-h-[60px] pixel-focus focus-visible:outline-none',
                       testMode ? 'cursor-pointer' : 'cursor-default',
-                      isSeeing ? 'bg-[var(--bg-surface-alt)] scale-[1.01]' : 'bg-[var(--bg-canvas)]',
+                      isSeeing ? 'bg-[var(--panel-2)]' : 'bg-[var(--bg)]',
                       !inSong ? 'opacity-65' : '',
                     ].join(' ')}
                     style={{
-                      borderColor: isSeeing ? accent.border : 'var(--border-subtle)',
+                      borderColor: isSeeing ? accent.border : 'var(--ink)',
                     }}
                   >
                     <img
@@ -2326,23 +2378,23 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     />
                     <div className="flex flex-col min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-numeric text-[10px] text-[var(--accent-info)]">
+                        <span className="font-numeric text-xs text-[var(--sky)]">
                           POSE {m.poseId}
                         </span>
                         {inSong ? (
-                          <span className="font-numeric text-[9px] text-[var(--accent-primary)]">
+                          <span className="font-body font-extrabold text-xs text-[var(--gold)] tracking-[0.04em]">
                             {wasTested ? 'OK' : 'CÓ TRONG BÀI'}
                           </span>
                         ) : (
-                          <span className="font-body text-[10px] text-[var(--text-muted)]">
+                          <span className="font-body text-xs text-[var(--muted)]">
                             Ngoài bài
                           </span>
                         )}
                       </div>
-                      <span className="font-display font-bold text-xs text-[var(--text-primary)] truncate">
+                      <span className="font-body font-extrabold text-xs text-[var(--text)] truncate">
                         {m.label}
                       </span>
-                      <span className="font-body text-[11px] text-[var(--text-secondary)] truncate">
+                      <span className="font-body text-xs text-[var(--muted)] truncate">
                         {m.hint}
                       </span>
                     </div>
@@ -2412,12 +2464,12 @@ export const BeatGame: React.FC<BeatGameProps> = ({
       className={[
         'relative flex flex-col items-center justify-center w-full',
         isFullscreen || isPseudoFullscreen
-          ? 'fixed inset-0 z-50 bg-[#05030c] overflow-hidden p-0'
+          ? 'fixed inset-0 z-50 bg-[var(--scrim)] overflow-hidden p-0'
           : 'px-2 sm:px-4 py-3',
       ].join(' ')}
     >
       {/* Gợi ý xoay ngang trên màn hình dọc */}
-      <div className="hidden max-sm:portrait:block text-center text-xs font-body text-[#ffd86a] mb-1.5">
+      <div className="hidden max-sm:portrait:block text-center text-xs font-body text-[var(--gold)] mb-1.5">
         Xoay ngang điện thoại để xem rõ hơn ↻
       </div>
 
@@ -2430,7 +2482,12 @@ export const BeatGame: React.FC<BeatGameProps> = ({
         }}
       >
         <div
-          className="relative overflow-hidden bg-[#05030c] flex items-center justify-center shadow-2xl border border-[#2e2456]"
+          className={[
+            'relative overflow-hidden bg-[var(--scrim)] flex items-center justify-center',
+            theme === 'pixel'
+              ? 'border-[3px] border-[var(--ink)] shadow-[var(--shadow-hard)]'
+              : 'border border-[var(--border-subtle)] rounded-[var(--radius-panel)] shadow-[var(--shadow-card)]',
+          ].join(' ')}
           style={{
             width: `${Math.round(1280 * stageScale)}px`,
             height: `${Math.round(720 * stageScale)}px`,
@@ -2440,12 +2497,12 @@ export const BeatGame: React.FC<BeatGameProps> = ({
           <div
             id="stage"
             className={[
-              'relative w-[1280px] h-[720px] shrink-0 overflow-hidden bg-[#0b0718] select-none',
+              'relative w-[1280px] h-[720px] shrink-0 overflow-hidden bg-[var(--bg)] select-none',
               isShaking ? 'translate-x-1 -translate-y-0.5 transition-transform duration-75' : '',
             ].join(' ')}
             style={{
-              fontFamily: "'Be Vietnam Pro', sans-serif",
-              color: '#fff',
+              fontFamily: 'var(--font-body)',
+              color: 'var(--text)',
               transform: `scale(${stageScale})`,
               transformOrigin: 'center center',
             }}
@@ -2509,27 +2566,20 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                 <div className="absolute inset-0 z-10 pointer-events-none">
                   {/* Thanh Topbar trận đấu */}
                   <div
-                    className="pointer-events-auto absolute top-[12px] left-[16px] right-[16px] h-[52px] px-4 flex items-center justify-between gap-4 border-[3px] border-[#3a2c6a]"
-                    style={{
-                      background: 'rgba(16, 10, 34, 0.90)',
-                      boxShadow: '4px 4px 0 #05030c',
-                    }}
+                    className="pointer-events-auto absolute top-[12px] left-[16px] right-[16px] h-[52px] px-4 flex items-center justify-between gap-4 border-[3px] border-[var(--ink)] rounded-[var(--radius-sm)] bg-[var(--panel)]/95 shadow-[var(--shadow-hard-sm)]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className="text-[12px] text-[#ffd86a] truncate"
-                        style={{ fontFamily: "'Press Start 2P', monospace" }}
-                      >
+                      <span className="font-body font-extrabold text-sm text-[var(--gold)] truncate">
                         {activeChart.title}
                       </span>
-                      <span className="text-xs font-bold text-[#8ae8ff]">
+                      <span className="text-xs font-bold text-[var(--sky)]">
                         {DIFF_LABELS[activeChart.difficulty]} · {activeChart.bpm} BPM
                       </span>
-                      <span className="font-numeric text-xs text-[#c8c0e8]">
+                      <span className="font-numeric text-xs text-[var(--muted)]">
                         {formatClock(hud.elapsedMs)} / {formatClock(hud.totalMs)}
                       </span>
                       {testMode && (
-                        <span className="text-[11px] font-extrabold text-[#ffb86c]">
+                        <span className="text-xs font-extrabold text-[var(--coral)]">
                           · CHẾ ĐỘ THỬ
                         </span>
                       )}
@@ -2538,28 +2588,28 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     <div className="flex items-center gap-5 shrink-0">
                       <div className="flex items-center gap-1.5">
                         <PixelTrophyIcon size={16} />
-                        <span className="font-numeric text-base font-bold text-white">
+                        <span className="font-numeric text-base font-bold text-[var(--text)]">
                           {hud.score.toLocaleString()}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-[#c8c0e8]">Combo:</span>
-                        <span className="font-numeric text-base font-bold text-[#8ae8ff]">
+                        <span className="text-xs text-[var(--muted)]">Combo:</span>
+                        <span className="font-numeric text-base font-bold text-[var(--sky)]">
                           {hud.combo}
                         </span>
                         {hud.fever && (
-                          <span className="px-1.5 py-0.5 bg-[#ffd86a] text-[#140a20] font-numeric text-[10px] font-extrabold">
+                          <span className="px-1.5 py-0.5 bg-[var(--gold)] text-[var(--text-on-accent)] rounded-[var(--radius-xs)] font-numeric text-xs font-extrabold">
                             FEVER x2
                           </span>
                         )}
                       </div>
-                      <span className="font-numeric text-sm font-bold text-[#5aff8c]">
+                      <span className="font-numeric text-sm font-bold text-[var(--green)]">
                         {hud.accuracy.toFixed(1)}%
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] text-[#c8c0e8] mr-1">
+                      <span className="text-xs text-[var(--muted)] mr-1">
                         {testMode
                           ? '1–5 + Space'
                           : modelState.model
@@ -2578,7 +2628,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                           }
                         }}
                         aria-label={hud.subPhase === 'PAUSED' ? 'Tiếp tục (P)' : 'Tạm dừng (P)'}
-                        className="min-h-[40px] px-3 flex items-center gap-1.5 bg-[#1e1440] text-[#ffd86a] border-2 border-[#5a4a9a] hover:border-[#ff6ac8] text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff6ac8]"
+                        className="min-h-[40px] px-3 flex items-center gap-1.5 bg-[var(--panel-2)] text-[var(--gold)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-xs font-bold cursor-pointer pixel-focus focus-visible:outline-none"
                       >
                         {hud.subPhase === 'PAUSED' ? (
                           <PixelPlayIcon size={14} />
@@ -2594,7 +2644,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                           sfx.playClick();
                           void toggleFullscreen();
                         }}
-                        className="min-h-[40px] px-3 bg-[#1e1440] text-[#8ae8ff] border-2 border-[#5a4a9a] hover:border-[#ff6ac8] text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff6ac8]"
+                        className="min-h-[40px] px-3 bg-[var(--panel-2)] text-[var(--sky)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-xs font-bold cursor-pointer pixel-focus focus-visible:outline-none"
                       >
                         {isFullscreen ? 'THU NHỎ (F)' : 'TOÀN MÀN (F)'}
                       </button>
@@ -2605,7 +2655,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                   {(isLowPerfFallback || audioBlocked) && (
                     <div className="pointer-events-auto absolute top-[70px] left-[16px] flex flex-col gap-1.5 max-w-[330px]">
                       {isLowPerfFallback && (
-                        <div className="px-3 py-2 bg-[#140c2c]/95 border-2 border-[#ffb86c] text-[11px] text-[#ffb86c] flex items-center justify-between gap-2">
+                        <div className="px-3 py-2 bg-[var(--panel)]/95 border-2 border-[var(--coral)] rounded-[var(--radius-sm)] text-xs text-[var(--coral)] flex items-center justify-between gap-2">
                           <span>
                             AI chạy {poseCheckInfo.delegate === 'CPU' ? 'CPU' : 'Luồng chính'} (có thể trễ).
                           </span>
@@ -2615,14 +2665,14 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                               setTestMode(true);
                               testModeRef.current = true;
                             }}
-                            className="underline font-bold text-white cursor-pointer shrink-0"
+                            className="underline font-bold text-[var(--text)] cursor-pointer shrink-0"
                           >
                             Dùng phím 1–5
                           </button>
                         </div>
                       )}
                       {audioBlocked && (
-                        <div className="px-3 py-2 bg-[#140c2c]/95 border-2 border-[#ffd86a] text-[11px] text-[#ffd86a] flex items-center justify-between gap-2">
+                        <div className="px-3 py-2 bg-[var(--panel)]/95 border-2 border-[var(--gold)] rounded-[var(--radius-sm)] text-xs text-[var(--gold)] flex items-center justify-between gap-2">
                           <span>Trình duyệt chặn AudioContext!</span>
                           <button
                             type="button"
@@ -2631,7 +2681,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                                 setAudioBlocked(blocked)
                               );
                             }}
-                            className="px-2 py-1 bg-[#ffd86a] text-[#140a20] font-bold cursor-pointer"
+                            className="px-2 py-1 bg-[var(--gold)] text-[var(--text-on-accent)] rounded-[var(--radius-xs)] font-bold cursor-pointer"
                           >
                             BẬT TIẾNG
                           </button>
@@ -2643,7 +2693,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                   {/* CỘT GIỮA: Đường nhịp đặt chính giữa, không che 2 nhân vật 2 bên */}
                   <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-[72px] w-[364px] flex flex-col items-center">
                     {/* Hàng badge làn 1..5 */}
-                    <div className="w-full flex items-center justify-around px-2 py-1 mb-1 bg-[#100a22]/85 border-2 border-[#3a2c6a]">
+                    <div className="w-full flex items-center justify-around px-2 py-1 mb-1 bg-[var(--panel)]/90 border-2 border-[var(--ink)] rounded-[var(--radius-xs)]">
                       {activeChart.lanes.map((pid) => {
                         const meme = getMemeByPose(pid);
                         const isDetected = hud.detectedPose === pid;
@@ -2659,11 +2709,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                             }}
                             title={meme?.label}
                             className={[
-                              'flex items-center gap-1 px-2 py-0.5 border text-[11px] font-numeric transition-colors',
+                              'flex items-center gap-1 px-2 py-0.5 border-2 rounded-[var(--radius-xs)] text-xs font-numeric transition-colors',
                               testMode ? 'cursor-pointer' : 'cursor-default',
                               isDetected
-                                ? 'bg-[#5aff8c]/20 border-[#5aff8c] text-[#5aff8c]'
-                                : 'bg-[#1a1036] border-[#2e2456] text-[#c8c0e8]',
+                                ? 'bg-[var(--green)]/20 border-[var(--green)] text-[var(--green)]'
+                                : 'bg-[var(--bg)] border-[var(--ink)] text-[var(--muted)]',
                             ].join(' ')}
                           >
                             {meme && (
@@ -2690,7 +2740,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                           e.preventDefault();
                           handleBeatTap(e.timeStamp || performance.now());
                         }}
-                        className="w-full h-full block border-[3px] border-[#3a2c6a] pixelated touch-none cursor-pointer"
+                        className="w-full h-full block border-[3px] border-[var(--ink)] pixelated touch-none cursor-pointer"
                       />
 
                       {/* Popup phán định */}
@@ -2699,7 +2749,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         style={{ opacity: 0 }}
                         className="pointer-events-none absolute inset-x-0 top-[42%] flex flex-col items-center justify-center text-center px-3"
                       >
-                        <div className="px-3 py-1.5 bg-[#070A15]/90 border-2 border-[#3a2c6a] flex items-center gap-2">
+                        <div className="px-3 py-1.5 bg-[var(--scrim)]/92 border-2 border-[var(--gold)] rounded-[var(--radius-sm)] flex items-center gap-2">
                           <img
                             ref={popupImgRef}
                             alt=""
@@ -2710,11 +2760,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                           <div className="flex flex-col items-center">
                             <span
                               ref={popupTitleRef}
-                              className="font-numeric text-lg font-bold leading-tight drop-shadow"
+                              className="font-numeric text-lg font-bold leading-tight drop-shadow-[2px_2px_0_var(--scrim)]"
                             />
                             <span
                               ref={popupSubRef}
-                              className="font-body text-[11px] text-[#f3efe6] font-semibold leading-tight"
+                              className="font-body text-xs text-[var(--text)] font-semibold leading-tight"
                             />
                           </div>
                         </div>
@@ -2724,12 +2774,12 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       {(hud.subPhase === 'COUNTDOWN' ||
                         hud.subPhase === 'RESUME_COUNTDOWN') &&
                         hud.countdownText && (
-                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#070A15]/45">
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--scrim)]/50">
                             <span
-                              className="text-[52px] text-[#ffd86a]"
+                              className="text-[52px] text-[var(--gold)]"
                               style={{
-                                fontFamily: "'Press Start 2P', monospace",
-                                textShadow: '4px 4px 0 #1a0828',
+                                fontFamily: 'var(--font-num)',
+                                textShadow: '4px 4px 0 var(--scrim)',
                               }}
                             >
                               {hud.countdownText}
@@ -2743,9 +2793,9 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                           role="dialog"
                           aria-modal="true"
                           aria-label="Tạm dừng Meme Beat"
-                          className="absolute inset-0 flex flex-col items-center justify-center p-5 bg-[#070A15]/88 gap-3 text-center"
+                          className="absolute inset-0 flex flex-col items-center justify-center p-5 bg-[var(--scrim)]/88 gap-3 text-center"
                         >
-                          <h2 className="font-display font-extrabold text-2xl text-[#ffd86a]">
+                          <h2 className="font-body font-extrabold text-2xl text-[var(--gold)]">
                             TẠM DỪNG
                           </h2>
                           <div className="flex flex-col gap-2 w-full max-w-[220px]">
@@ -2755,7 +2805,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                                 sfx.playClick();
                                 void resumeGame();
                               }}
-                              className="min-h-[44px] bg-[#ff6ac8] text-[#1a0a24] border-2 border-[#ffd0ee] font-extrabold text-sm cursor-pointer"
+                              className="min-h-[44px] bg-[var(--gold)] text-[var(--text-on-accent)] border-2 border-[var(--gold-deep)] rounded-[var(--radius-sm)] shadow-[0_4px_0_0_var(--gold-deep)] active:translate-y-1 active:shadow-none font-extrabold text-sm cursor-pointer pixel-focus focus-visible:outline-none"
                             >
                               ▶ TIẾP TỤC (P)
                             </button>
@@ -2765,7 +2815,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                                 sfx.playClick();
                                 void startSongRun();
                               }}
-                              className="min-h-[44px] bg-[#1e1440] text-[#ffd86a] border-2 border-[#5a4a9a] font-bold text-sm cursor-pointer"
+                              className="min-h-[44px] bg-[var(--panel-2)] text-[var(--gold)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] font-bold text-sm cursor-pointer pixel-focus focus-visible:outline-none"
                             >
                               ↻ CHƠI LẠI
                             </button>
@@ -2775,7 +2825,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                                 sfx.playClick();
                                 handleBackToSelect();
                               }}
-                              className="min-h-[44px] bg-[#1a1036] text-[#c8c0e8] border-2 border-[#3a2c6a] font-bold text-sm cursor-pointer"
+                              className="min-h-[44px] bg-transparent text-[var(--muted)] border-2 border-[var(--muted)] hover:bg-[var(--panel-2)] rounded-[var(--radius-sm)] font-bold text-sm cursor-pointer pixel-focus focus-visible:outline-none"
                             >
                               ◀ VỀ MÀN CHỌN
                             </button>
@@ -2787,18 +2837,14 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
                   {/* GÓC TRÊN PHẢI: Camera 4:3 + ĐANG THẤY + TIẾP THEO */}
                   <div
-                    className="pointer-events-auto absolute top-[72px] right-[16px] w-[264px] p-2.5 border-[3px] border-[#3a2c6a] flex flex-col gap-2"
-                    style={{
-                      background: 'rgba(16, 10, 34, 0.88)',
-                      boxShadow: '4px 4px 0 #05030c',
-                    }}
+                    className="pointer-events-auto absolute top-[72px] right-[16px] w-[264px] p-2.5 border-[3px] border-[var(--ink)] rounded-[var(--radius-sm)] bg-[var(--panel)]/92 shadow-[var(--shadow-hard-sm)] flex flex-col gap-2"
                   >
-                    <div className="flex items-center justify-between text-[11px] font-bold text-[#c8c0e8]">
+                    <div className="flex items-center justify-between text-xs font-bold text-[var(--muted)]">
                       <span>{testMode ? 'CHẾ ĐỘ THỬ (1–5)' : 'CAMERA NHẬN DIỆN'}</span>
-                      <span className="text-[#8ae8ff]">Space: Chốt</span>
+                      <span className="text-[var(--sky)]">Space: Chốt</span>
                     </div>
 
-                    <div className="relative w-full aspect-[4/3] overflow-hidden border-2 border-[#2e2456] bg-[#070512]">
+                    <div className="relative w-full aspect-[4/3] overflow-hidden border-2 border-[var(--gold)] rounded-[var(--radius-sm)] bg-[var(--scrim)]">
                       {!testMode ? (
                         <>
                           <video
@@ -2819,7 +2865,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center p-2 gap-1.5">
                           {seenMeme && (
-                            <div className="w-[96px] h-[96px] flex items-center justify-center p-1 bg-[#0b0718] border border-[#3a2c6a] overflow-hidden">
+                            <div className="w-[96px] h-[96px] flex items-center justify-center p-1 bg-[var(--bg)] border border-[var(--ink)] rounded-[var(--radius-xs)] overflow-hidden">
                               <BeatPoseMemeImg
                                 imageKey={null}
                                 poseId={seenMeme.poseId}
@@ -2838,10 +2884,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                                   setTestPose(pid);
                                 }}
                                 className={[
-                                  'w-8 h-8 font-numeric text-xs border cursor-pointer',
+                                  'w-8 h-8 font-numeric text-xs border-2 rounded-[var(--radius-xs)] cursor-pointer',
                                   testPose === pid
-                                    ? 'bg-[#ffd86a] text-[#140a20] border-white font-bold'
-                                    : 'bg-[#1a1036] text-white border-[#3a2c6a]',
+                                    ? 'bg-[var(--gold)] text-[var(--text-on-accent)] border-[var(--text)] font-bold'
+                                    : 'bg-[var(--panel-2)] text-[var(--text)] border-[var(--ink)]',
                                 ].join(' ')}
                               >
                                 {pid}
@@ -2855,12 +2901,12 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     {/* Huy hiệu ĐANG THẤY */}
                     <div
                       className={[
-                        'px-2.5 py-1.5 border text-xs font-bold truncate',
+                        'px-2.5 py-1.5 border-2 rounded-[var(--radius-xs)] text-xs font-bold truncate',
                         badgeMatchState === 'match'
-                          ? 'bg-[#5aff8c]/20 border-[#5aff8c] text-[#5aff8c]'
+                          ? 'bg-[var(--green)]/20 border-[var(--green)] text-[var(--green)]'
                           : badgeMatchState === 'other'
-                            ? 'bg-[#ffd86a]/15 border-[#ffd86a] text-[#ffd86a]'
-                            : 'bg-[#1a1036] border-[#2e2456] text-[#94a3b8]',
+                            ? 'bg-[var(--gold)]/15 border-[var(--gold)] text-[var(--gold)]'
+                            : 'bg-[var(--bg)] border-[var(--ink)] text-[var(--muted)]',
                       ].join(' ')}
                     >
                       ĐANG THẤY:{' '}
@@ -2868,12 +2914,12 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     </div>
 
                     {/* Thẻ TIẾP THEO (khung ảnh phóng to tương đương Meme Bird) */}
-                    <div className="p-2.5 bg-[#1a1036] border-2 border-[#2e2456] flex flex-col items-center gap-2">
+                    <div className="p-2.5 bg-[var(--panel-2)] border-2 border-[var(--ink)] rounded-[var(--radius-sm)] flex flex-col items-center gap-2">
                       <div className="w-full flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-[#8ae8ff] tracking-wide">
+                        <span className="text-xs font-bold text-[var(--sky)] tracking-[0.04em]">
                           TIẾP THEO
                         </span>
-                        <span className="font-numeric text-xs font-bold text-[#ffd86a] shrink-0">
+                        <span className="font-numeric text-xs font-bold text-[var(--gold)] shrink-0">
                           {hud.nextNoteEtaMs !== null
                             ? `${(hud.nextNoteEtaMs / 1000).toFixed(1)}s`
                             : '--'}
@@ -2884,7 +2930,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                           width: `${Math.round(88 * MEME_IMAGE_CONFIG.BIRD_CARD_SCALE)}px`,
                           height: `${Math.round(88 * MEME_IMAGE_CONFIG.BIRD_CARD_SCALE)}px`,
                         }}
-                        className="shrink-0 flex items-center justify-center p-1.5 bg-[#0b0718] border-2 border-[#3a2c6a] overflow-hidden"
+                        className="shrink-0 flex items-center justify-center p-1.5 bg-[var(--scrim)] border-2 border-[var(--gold)] rounded-[var(--radius-sm)] overflow-hidden"
                       >
                         {upcomingMeme ? (
                           <BeatPoseMemeImg
@@ -2894,10 +2940,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                             alt={upcomingMeme.label}
                           />
                         ) : (
-                          <span className="font-numeric text-xs text-[#64748b]">--</span>
+                          <span className="font-numeric text-xs text-[var(--muted)]">--</span>
                         )}
                       </div>
-                      <span className="w-full text-center text-xs font-extrabold text-white leading-snug line-clamp-2 min-h-[2rem] flex items-center justify-center">
+                      <span className="w-full text-center text-xs font-extrabold text-[var(--text)] leading-snug line-clamp-2 min-h-[2rem] flex items-center justify-center">
                         {upcomingMeme
                           ? `Pose ${upcomingMeme.poseId}: ${upcomingMeme.label}`
                           : 'Chuẩn bị...'}
@@ -2907,11 +2953,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
                   {/* THANH MÁU KÉO CO KIỂU FNF PHÍA DƯỚI */}
                   <div
-                    className="pointer-events-auto absolute bottom-[12px] left-1/2 -translate-x-1/2 w-[620px] px-3.5 py-2 border-[3px] border-[#3a2c6a] flex items-center gap-3"
-                    style={{
-                      background: 'rgba(16, 10, 34, 0.90)',
-                      boxShadow: '4px 4px 0 #05030c',
-                    }}
+                    className="pointer-events-auto absolute bottom-[12px] left-1/2 -translate-x-1/2 w-[620px] px-3.5 py-2 border-[3px] border-[var(--ink)] rounded-[var(--radius-sm)] bg-[var(--panel)]/92 shadow-[var(--shadow-hard-sm)] flex items-center gap-3"
                   >
                     <div className="flex items-center gap-1.5 shrink-0">
                       {healthIcons.botUrl && (
@@ -2922,7 +2964,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                           className="w-7 h-7 object-contain pixelated"
                         />
                       )}
-                      <span className="font-numeric text-[10px] text-[#ff5a6a]">
+                      <span className="font-body font-extrabold text-xs text-[var(--rose)]">
                         {activeBaseScene.monsterIndex >= 0
                           ? BEAT_MONSTERS[activeBaseScene.monsterIndex]?.name
                           : 'P1'}
@@ -2931,7 +2973,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
                     <div
                       aria-label={`Thanh máu: ${healthPct}%`}
-                      className="flex-1 flex gap-1 h-5 p-1 border-2 border-[#05030c] bg-[#0b0718]"
+                      className="flex-1 flex gap-1 h-5 p-1 border-2 border-[var(--ink)] rounded-[var(--radius-xs)] bg-[var(--bg)]"
                     >
                       {Array.from({ length: healthSegments }).map((_, idx) => {
                         const isPlayerSeg = idx >= healthSegments - filledSegments;
@@ -2942,9 +2984,9 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                               'flex-1 h-full',
                               isPlayerSeg
                                 ? hud.fever
-                                  ? 'bg-[#ffd86a]'
-                                  : 'bg-[#5aff8c]'
-                                : 'bg-[#ff5a6a]/80',
+                                  ? 'bg-[var(--gold)]'
+                                  : 'bg-[var(--green)]'
+                                : 'bg-[var(--rose)]/80',
                             ].join(' ')}
                           />
                         );
@@ -2952,7 +2994,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="font-numeric text-[11px] font-bold text-[#5aff8c]">
+                      <span className="font-numeric text-xs font-bold text-[var(--green)]">
                         {healthPct}%
                       </span>
                       {healthIcons.playerUrl && (
@@ -2973,7 +3015,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                 <button
                   type="button"
                   onClick={jumpToResultsImmediate}
-                  className="absolute right-[24px] bottom-[20px] z-30 min-h-[44px] px-4 bg-[#100a22]/90 text-[#ffd86a] border-2 border-[#5a4a9a] hover:border-[#ff6ac8] text-xs font-bold cursor-pointer"
+                  className="absolute right-[24px] bottom-[20px] z-30 min-h-[44px] px-4 bg-[var(--panel)]/92 text-[var(--gold)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-xs font-bold cursor-pointer pixel-focus focus-visible:outline-none"
                 >
                   Bỏ qua hoạt cảnh ▶
                 </button>
@@ -2983,10 +3025,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
             {/* LỚP 3: MÀN HÌNH CHỜ (#title) */}
             {screenPhase === 'TITLE' && (
               <div id="title" className="absolute inset-0 z-20">
-                <div
-                  className="absolute left-0 right-0 top-[537px] h-[166px]"
-                  style={{ background: 'rgba(8, 4, 20, 0.43)' }}
-                />
+                <div className="absolute left-0 right-0 top-[537px] h-[166px] bg-[var(--scrim)]/50" />
                 <SafeImg
                   id="logo"
                   assetKey={BEAT_UI_KEYS.logo}
@@ -3003,10 +3042,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     sfx.playSelect();
                     setScreenPhase('SELECT');
                   }}
-                  className="animate-beat-blink absolute left-1/2 top-[638px] -translate-x-1/2 min-h-[44px] px-4 bg-transparent border-none text-[#fff0a0] text-[16px] cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ffd86a]"
+                  className="animate-beat-blink absolute left-1/2 top-[638px] -translate-x-1/2 min-h-[44px] px-4 bg-transparent border-none text-[var(--gold)] text-[16px] cursor-pointer pixel-focus focus-visible:outline-none"
                   style={{
-                    fontFamily: "'Press Start 2P', monospace",
-                    textShadow: '2px 2px 0 #1a0828',
+                    fontFamily: 'var(--font-num)',
+                    textShadow: '2px 2px 0 var(--scrim)',
                   }}
                 >
                   PRESS START
@@ -3036,15 +3075,15 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       sfx.playClick();
                       setScreenPhase('TITLE');
                     }}
-                    className="min-h-[44px] px-[14px] bg-[#100a22]/88 text-[#ffd86a] border-[3px] border-[#3a2c6a] hover:border-[#ff6ac8] font-bold text-[13px] cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff6ac8]"
+                    className="min-h-[44px] px-[14px] bg-[var(--panel)]/92 text-[var(--gold)] border-[3px] border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] font-bold text-[13px] cursor-pointer pixel-focus focus-visible:outline-none"
                   >
                     ◀ Màn hình chờ
                   </button>
                   <div
-                    className="text-[13px] text-[#ffb0e0]"
+                    className="text-[13px] text-[var(--gold)]"
                     style={{
-                      fontFamily: "'Press Start 2P', monospace",
-                      textShadow: '2px 2px 0 #2a0a3a',
+                      fontFamily: 'var(--font-num)',
+                      textShadow: '2px 2px 0 var(--scrim)',
                     }}
                   >
                     BRO, WHAT&apos;S YOUR FACE?
@@ -3054,15 +3093,14 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                 {/* Panel phải trượt vào */}
                 <div
                   id="panel"
-                  className="absolute right-[28px] top-[24px] w-[384px] p-[16px] bg-[#100a22]/92 border-[3px] border-[#3a2c6a] flex flex-col gap-[11px] transition-all duration-500"
+                  className="absolute right-[28px] top-[24px] w-[384px] p-[16px] bg-[var(--panel)]/95 border-[3px] border-[var(--ink)] rounded-[var(--radius-md)] shadow-[var(--shadow-hard)] flex flex-col gap-[11px] transition-all duration-500"
                   style={{
-                    boxShadow: '6px 6px 0 #05030c',
                     opacity: selectPanelVisible ? 1 : 0,
                     transform: selectPanelVisible ? 'translateX(0)' : 'translateX(440px)',
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h1 className="m-0 text-[20px] font-extrabold tracking-[1px] text-[#ffd86a]">
+                    <h1 className="m-0 text-[20px] font-extrabold tracking-[0.04em] text-[var(--gold)]">
                       CHỌN MÀN CHƠI
                     </h1>
                     <div className="flex items-center gap-1.5">
@@ -3074,7 +3112,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         }}
                         aria-label="Toàn màn hình"
                         title="Toàn màn hình (F)"
-                        className="w-[44px] h-[44px] flex items-center justify-center bg-[#1e1440] border-2 border-[#5a4a9a] hover:border-[#ff6ac8] text-[#8ae8ff] text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff6ac8]"
+                        className="w-[44px] h-[44px] flex items-center justify-center bg-[var(--panel-2)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-[var(--sky)] text-xs font-bold cursor-pointer pixel-focus focus-visible:outline-none"
                       >
                         ⛶
                       </button>
@@ -3087,7 +3125,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         }}
                         aria-label="Cài đặt Meme Beat"
                         title="Cài đặt"
-                        className="w-[44px] h-[44px] flex items-center justify-center bg-[#1e1440] border-2 border-[#5a4a9a] hover:border-[#ff6ac8] text-[#b8b0ff] cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff6ac8]"
+                        className="w-[44px] h-[44px] flex items-center justify-center bg-[var(--panel-2)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-[var(--violet)] cursor-pointer pixel-focus focus-visible:outline-none"
                       >
                         <svg
                           width="22"
@@ -3114,10 +3152,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         setSelectTab('story');
                       }}
                       className={[
-                        'min-h-[44px] font-extrabold text-[13px] tracking-[1px] border-[3px] border-[#ffd86a] cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff6ac8]',
+                        'min-h-[44px] font-extrabold text-[13px] tracking-[0.04em] border-[3px] border-[var(--gold)] rounded-[var(--radius-sm)] cursor-pointer pixel-focus focus-visible:outline-none',
                         selectTab === 'story'
-                          ? 'bg-[#ffd86a] text-[#140a20]'
-                          : 'bg-[#1a1036] text-[#ffd86a]',
+                          ? 'bg-[var(--gold)] text-[var(--text-on-accent)]'
+                          : 'bg-[var(--bg)] text-[var(--gold)]',
                       ].join(' ')}
                     >
                       THEO MÀN
@@ -3129,10 +3167,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         setSelectTab('free');
                       }}
                       className={[
-                        'min-h-[44px] font-extrabold text-[13px] tracking-[1px] border-[3px] border-[#ffd86a] cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff6ac8]',
+                        'min-h-[44px] font-extrabold text-[13px] tracking-[0.04em] border-[3px] border-[var(--gold)] rounded-[var(--radius-sm)] cursor-pointer pixel-focus focus-visible:outline-none',
                         selectTab === 'free'
-                          ? 'bg-[#ffd86a] text-[#140a20]'
-                          : 'bg-[#1a1036] text-[#ffd86a]',
+                          ? 'bg-[var(--gold)] text-[var(--text-on-accent)]'
+                          : 'bg-[var(--bg)] text-[var(--gold)]',
                       ].join(' ')}
                     >
                       TỰ DO
@@ -3161,47 +3199,43 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                               setStoryStageIdx(idx);
                             }}
                             className={[
-                              'text-left px-[12px] py-[9px] text-white border-[3px] cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff6ac8]',
+                              'text-left px-[12px] py-[9px] text-[var(--text)] border-[3px] rounded-[var(--radius-sm)] cursor-pointer transition-colors pixel-focus focus-visible:outline-none',
                               isSelected
-                                ? 'bg-[#2e1a5a] border-[#ff6ac8]'
-                                : 'bg-[#1a1036] border-[#2e2456] hover:brightness-110',
+                                ? 'bg-[var(--panel-2)] border-[var(--gold)] shadow-[var(--shadow-hard-sm)]'
+                                : 'bg-[var(--bg)] border-[var(--ink)] hover:border-[var(--muted)]',
                             ].join(' ')}
-                            style={
-                              isSelected ? { boxShadow: '4px 4px 0 #6a1a50' } : undefined
-                            }
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span
                                 className={[
-                                  'text-[10px]',
-                                  isSelected ? 'text-[#ffd86a]' : 'text-white',
+                                  'font-body font-extrabold text-xs tracking-[0.03em]',
+                                  isSelected ? 'text-[var(--gold)]' : 'text-[var(--text)]',
                                 ].join(' ')}
-                                style={{ fontFamily: "'Press Start 2P', monospace" }}
                               >
                                 MÀN {idx + 1} · {st.title}
                               </span>
-                              <span className="text-[11px] font-bold text-[#8ae8ff] shrink-0">
+                              <span className="text-xs font-bold text-[var(--sky)] shrink-0">
                                 {songDef.bpm} BPM · {songDef.durationSec}s
                               </span>
                             </div>
-                            <div className="mt-[5px] flex items-center justify-between gap-2 text-[12px] text-[#c8c0e8]">
+                            <div className="mt-[5px] flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
                               <span className="truncate">
                                 {st.monster >= 0 ? (
                                   <>
-                                    <b className="text-white">{who}</b> đấu{' '}
-                                    <b className="text-white">
+                                    <b className="text-[var(--text)]">{who}</b> đấu{' '}
+                                    <b className="text-[var(--text)]">
                                       {BEAT_MONSTERS[st.monster]?.name}
                                     </b>
                                   </>
                                 ) : (
                                   <>
-                                    <b className="text-white">{who}</b> · màn đôi
+                                    <b className="text-[var(--text)]">{who}</b> · màn đôi
                                   </>
                                 )}{' '}
                                 · {bgName}
                               </span>
                               {best && (
-                                <span className={`font-numeric text-[11px] font-bold shrink-0 ${RANK_COLORS[best.rank]}`}>
+                                <span className={`font-numeric text-xs font-bold shrink-0 ${RANK_COLORS[best.rank]}`}>
                                   {best.rank} · {best.score.toLocaleString()}
                                 </span>
                               )}
@@ -3260,7 +3294,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         ] as const
                       ).map((row) => (
                         <div key={row.label} className="flex flex-col gap-[4px]">
-                          <span className="text-[12px] font-bold text-[#c8c0e8] tracking-[1px]">
+                          <span className="text-xs font-bold text-[var(--muted)] tracking-[0.06em]">
                             {row.label}
                           </span>
                           <div className="flex items-stretch gap-[6px]">
@@ -3271,11 +3305,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                                 sfx.playClick();
                                 row.onPrev();
                               }}
-                              className="w-[44px] min-h-[40px] bg-[#1e1440] text-[#ffd86a] border-2 border-[#5a4a9a] hover:border-[#ff6ac8] text-[15px] cursor-pointer"
+                              className="w-[44px] min-h-[40px] bg-[var(--panel-2)] text-[var(--gold)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-[15px] cursor-pointer pixel-focus focus-visible:outline-none"
                             >
                               ◀
                             </button>
-                            <div className="flex-1 flex items-center justify-center bg-[#1a1036] border-[3px] border-[#ff6ac8] font-extrabold text-[13px] tracking-[1px] px-2 truncate">
+                            <div className="flex-1 flex items-center justify-center bg-[var(--bg)] border-[3px] border-[var(--gold)] rounded-[var(--radius-sm)] font-extrabold text-[13px] tracking-[0.04em] px-2 truncate text-[var(--text)]">
                               {row.value}
                             </div>
                             <button
@@ -3285,7 +3319,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                                 sfx.playClick();
                                 row.onNext();
                               }}
-                              className="w-[44px] min-h-[40px] bg-[#1e1440] text-[#ffd86a] border-2 border-[#5a4a9a] hover:border-[#ff6ac8] text-[15px] cursor-pointer"
+                              className="w-[44px] min-h-[40px] bg-[var(--panel-2)] text-[var(--gold)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-[15px] cursor-pointer pixel-focus focus-visible:outline-none"
                             >
                               ▶
                             </button>
@@ -3297,7 +3331,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
                   {/* ĐỘ KHÓ */}
                   <div className="flex flex-col gap-[4px]">
-                    <span className="text-[12px] font-bold text-[#c8c0e8] tracking-[1px]">
+                    <span className="text-xs font-bold text-[var(--muted)] tracking-[0.06em]">
                       ĐỘ KHÓ
                     </span>
                     <div className="grid grid-cols-3 gap-[8px]">
@@ -3312,11 +3346,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                               sfx.playClick();
                               setDifficulty(d.id);
                             }}
-                            className="min-h-[42px] font-extrabold text-[13px] border-[3px] cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff6ac8]"
+                            className="min-h-[42px] font-extrabold text-[13px] border-[3px] rounded-[var(--radius-sm)] cursor-pointer pixel-focus focus-visible:outline-none"
                             style={{
                               borderColor: d.color,
-                              backgroundColor: on ? d.color : '#1a1036',
-                              color: on ? '#140a20' : d.color,
+                              backgroundColor: on ? d.color : 'var(--bg)',
+                              color: on ? 'var(--text-on-accent)' : d.color,
                             }}
                           >
                             {d.label}
@@ -3334,7 +3368,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         sfx.playClick();
                         setScreenPhase('POSE_CHECK');
                       }}
-                      className="min-h-[38px] px-2.5 bg-[#1e1440] text-[#8ae8ff] border-2 border-[#5a4a9a] hover:border-[#ff6ac8] font-bold cursor-pointer"
+                      className="min-h-[38px] px-2.5 bg-[var(--panel-2)] text-[var(--sky)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] font-bold cursor-pointer pixel-focus focus-visible:outline-none"
                     >
                       Kiểm tra Pose
                     </button>
@@ -3347,10 +3381,10 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         testModeRef.current = next;
                       }}
                       className={[
-                        'min-h-[38px] px-2.5 border-2 font-bold cursor-pointer',
+                        'min-h-[38px] px-2.5 border-2 rounded-[var(--radius-sm)] font-bold cursor-pointer pixel-focus focus-visible:outline-none',
                         testMode
-                          ? 'bg-[#ffd86a] text-[#140a20] border-white'
-                          : 'bg-[#1a1036] text-[#c8c0e8] border-[#3a2c6a]',
+                          ? 'bg-[var(--gold)] text-[var(--text-on-accent)] border-[var(--gold-deep)]'
+                          : 'bg-[var(--bg)] text-[var(--muted)] border-[var(--ink)] hover:border-[var(--gold)]',
                       ].join(' ')}
                     >
                       {testMode ? 'Chế độ thử: BẬT' : 'Camera thật'}
@@ -3365,8 +3399,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       sfx.playSelect();
                       void startSongRun();
                     }}
-                    className="min-h-[56px] bg-[#ff6ac8] hover:brightness-105 text-[#1a0a24] border-[3px] border-[#ffd0ee] font-extrabold text-[22px] tracking-[2px] cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ffd86a]"
-                    style={{ boxShadow: '4px 4px 0 #6a1a50' }}
+                    className="min-h-[56px] bg-[var(--gold)] hover:brightness-105 text-[var(--text-on-accent)] border-2 border-[var(--gold-deep)] rounded-[var(--radius-sm)] shadow-[0_4px_0_0_var(--gold-deep)] active:translate-y-1 active:shadow-none font-extrabold text-[22px] tracking-[2px] cursor-pointer pixel-focus focus-visible:outline-none"
                   >
                     ▶ CHƠI
                   </button>
@@ -3376,88 +3409,92 @@ export const BeatGame: React.FC<BeatGameProps> = ({
 
             {/* LỚP 5: BẢNG KẾT QUẢ / GAME OVER OVERLAY (bên phải TV Room khi zoom out xong) */}
             {screenPhase === 'RESULTS' && resultSummary && (
-              <div className="absolute inset-0 z-30 flex items-center justify-end p-[28px] bg-black/25">
+              <div className="absolute inset-0 z-30 flex items-center justify-end p-[28px] bg-[var(--scrim)]/55">
                 <div
-                  className="w-[460px] p-[22px] bg-[#100a22]/95 border-[3px] border-[#5a4a9a] flex flex-col gap-4"
-                  style={{ boxShadow: '8px 8px 0 #05030c' }}
+                  className={[
+                    'w-[460px] p-[22px] bg-[var(--panel)]/95 border-[3px] rounded-[var(--radius-md)] shadow-[var(--shadow-hard)] flex flex-col gap-4',
+                    resultSummary.cleared
+                      ? 'border-[var(--green)]'
+                      : 'border-[var(--coral)]',
+                  ].join(' ')}
                 >
                   <div className="flex flex-col gap-1 text-center">
                     {resultSummary.isNewBest && (
-                      <span className="self-center px-3 py-0.5 bg-[#ffd86a] text-[#140a20] font-numeric text-xs font-extrabold">
+                      <span className="self-center px-3 py-0.5 bg-[var(--gold)] text-[var(--text-on-accent)] rounded-[var(--radius-xs)] font-numeric text-xs font-extrabold">
                         NEW BEST!
                       </span>
                     )}
                     <h2
                       className="text-[22px] font-extrabold"
                       style={{
-                        color: resultSummary.cleared ? '#ffd86a' : '#ff5a6a',
+                        color: resultSummary.cleared ? 'var(--green)' : 'var(--coral)',
                       }}
                     >
                       {resultSummary.cleared
                         ? 'HOÀN THÀNH BÀI NHẠC!'
                         : 'GAME OVER — HẾT MÁU!'}
                     </h2>
-                    <p className="text-xs text-[#c8c0e8]">
+                    <p className="text-xs text-[var(--muted)]">
                       {resultSummary.songTitle} · {DIFF_LABELS[resultSummary.difficulty]}
                       {resultSummary.isTestMode ? ' · (Chế độ thử — không lưu kỷ lục)' : ''}
                     </p>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5 text-center">
-                    <div className="p-2.5 bg-[#1a1036] border-2 border-[#3a2c6a]">
-                      <div className="text-[11px] text-[#c8c0e8]">HẠNG</div>
+                    <div className="p-2.5 bg-[var(--panel-2)] border-2 border-[var(--ink)] rounded-[var(--radius-sm)]">
+                      <div className="text-xs text-[var(--muted)]">HẠNG</div>
                       <div className={`font-numeric text-3xl font-bold ${RANK_COLORS[resultSummary.rank]}`}>
                         {resultSummary.rank}
                       </div>
                     </div>
-                    <div className="p-2.5 bg-[#1a1036] border-2 border-[#3a2c6a]">
-                      <div className="text-[11px] text-[#c8c0e8]">ĐIỂM</div>
-                      <div className="font-numeric text-2xl font-bold text-white">
+                    <div className="p-2.5 bg-[var(--panel-2)] border-2 border-[var(--ink)] rounded-[var(--radius-sm)]">
+                      <div className="text-xs text-[var(--muted)]">ĐIỂM</div>
+                      <div className="font-numeric text-2xl font-bold text-[var(--gold)]">
                         {resultSummary.score.toLocaleString()}
                       </div>
                     </div>
-                    <div className="p-2.5 bg-[#1a1036] border-2 border-[#3a2c6a]">
-                      <div className="text-[11px] text-[#c8c0e8]">ĐỘ CHÍNH XÁC</div>
-                      <div className="font-numeric text-xl font-bold text-[#5aff8c]">
+                    <div className="p-2.5 bg-[var(--panel-2)] border-2 border-[var(--ink)] rounded-[var(--radius-sm)]">
+                      <div className="text-xs text-[var(--muted)]">ĐỘ CHÍNH XÁC</div>
+                      <div className="font-numeric text-xl font-bold text-[var(--green)]">
                         {resultSummary.accuracy}%
                       </div>
                     </div>
-                    <div className="p-2.5 bg-[#1a1036] border-2 border-[#3a2c6a]">
-                      <div className="text-[11px] text-[#c8c0e8]">MAX COMBO</div>
-                      <div className="font-numeric text-xl font-bold text-[#8ae8ff]">
+                    <div className="p-2.5 bg-[var(--panel-2)] border-2 border-[var(--ink)] rounded-[var(--radius-sm)]">
+                      <div className="text-xs text-[var(--muted)]">MAX COMBO</div>
+                      <div className="font-numeric text-xl font-bold text-[var(--sky)]">
                         {resultSummary.maxCombo}
                       </div>
                     </div>
                   </div>
 
-                  <div className="p-3 bg-[#1a1036] border-2 border-[#2e2456] grid grid-cols-5 gap-1 text-center">
+                  <div className="p-3 bg-[var(--bg)] border-2 border-[var(--ink)] rounded-[var(--radius-sm)] grid grid-cols-5 gap-1 text-center">
                     <div>
-                      <div className="font-numeric text-[10px] text-[#ffd86a]">SICK</div>
+                      <div className="font-numeric text-xs text-[var(--gold)]">SICK</div>
                       <div className="font-numeric text-sm font-bold">{resultSummary.counts.sick}</div>
                     </div>
                     <div>
-                      <div className="font-numeric text-[10px] text-[#5aff8c]">GOOD</div>
+                      <div className="font-numeric text-xs text-[var(--green)]">GOOD</div>
                       <div className="font-numeric text-sm font-bold">{resultSummary.counts.good}</div>
                     </div>
                     <div>
-                      <div className="font-numeric text-[10px] text-[#ffb86c]">BAD</div>
+                      <div className="font-numeric text-xs text-[var(--coral)]">BAD</div>
                       <div className="font-numeric text-sm font-bold">{resultSummary.counts.bad}</div>
                     </div>
                     <div>
-                      <div className="font-numeric text-[10px] text-[#94a3b8]">MISS</div>
+                      <div className="font-numeric text-xs text-[var(--muted)]">MISS</div>
                       <div className="font-numeric text-sm font-bold">{resultSummary.counts.miss}</div>
                     </div>
                     <div>
-                      <div className="font-numeric text-[10px] text-[#ff5a6a]">WRONG</div>
-                      <div className="font-numeric text-sm font-bold text-[#ff5a6a]">
+                      <div className="font-numeric text-xs text-[var(--rose)]">WRONG</div>
+                      <div className="font-numeric text-sm font-bold text-[var(--rose)]">
                         {resultSummary.counts.wrong}
                       </div>
                     </div>
                   </div>
 
-                  <div className="text-center text-xs text-[#c8c0e8]">
+                  <div className="text-center text-xs text-[var(--muted)]">
                     Độ lệch thời điểm TB:{' '}
-                    <strong className="font-numeric text-white">
+                    <strong className="font-numeric text-[var(--text)]">
                       {resultSummary.meanOffsetMs === null
                         ? '--'
                         : resultSummary.meanOffsetMs === 0
@@ -3475,7 +3512,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         sfx.playSelect();
                         void startSongRun();
                       }}
-                      className="min-h-[46px] bg-[#ff6ac8] text-[#1a0a24] border-2 border-[#ffd0ee] font-extrabold text-sm cursor-pointer"
+                      className="min-h-[46px] bg-[var(--gold)] text-[var(--text-on-accent)] border-2 border-[var(--gold-deep)] rounded-[var(--radius-sm)] shadow-[0_4px_0_0_var(--gold-deep)] active:translate-y-1 active:shadow-none font-extrabold text-sm cursor-pointer pixel-focus focus-visible:outline-none"
                     >
                       ↻ CHƠI LẠI
                     </button>
@@ -3485,7 +3522,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         sfx.playClick();
                         handleBackToSelect();
                       }}
-                      className="min-h-[46px] bg-[#1e1440] text-[#ffd86a] border-2 border-[#5a4a9a] font-bold text-sm cursor-pointer"
+                      className="min-h-[46px] bg-[var(--panel-2)] text-[var(--gold)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] font-bold text-sm cursor-pointer pixel-focus focus-visible:outline-none"
                     >
                       ◀ MÀN CHỌN
                     </button>
@@ -3495,7 +3532,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         sfx.playClick();
                         onExitToMimic();
                       }}
-                      className="min-h-[46px] bg-[#1a1036] text-[#c8c0e8] border-2 border-[#3a2c6a] font-bold text-sm cursor-pointer"
+                      className="min-h-[46px] bg-transparent text-[var(--muted)] border-2 border-[var(--muted)] hover:bg-[var(--panel-2)] rounded-[var(--radius-sm)] font-bold text-sm cursor-pointer pixel-focus focus-visible:outline-none"
                     >
                       VỀ MENU
                     </button>
@@ -3510,15 +3547,13 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                 role="dialog"
                 aria-modal="true"
                 aria-label="Cài đặt Meme Beat"
-                className="absolute inset-0 z-40 flex items-center justify-center"
-                style={{ background: 'rgba(5, 3, 12, 0.76)' }}
+                className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--scrim)]/75"
               >
                 <div
-                  className="w-[580px] max-h-[660px] overflow-y-auto p-[22px] bg-[#140c2c] border-[3px] border-[#5a4a9a] flex flex-col gap-[14px]"
-                  style={{ boxShadow: '8px 8px 0 #05030c' }}
+                  className="w-[580px] max-h-[660px] overflow-y-auto p-[22px] bg-[var(--panel)] border-[3px] border-[var(--ink)] rounded-[var(--radius-md)] shadow-[var(--shadow-hard)] flex flex-col gap-[14px]"
                 >
                   <div className="flex items-center justify-between">
-                    <h2 className="m-0 text-[18px] font-extrabold text-[#ffd86a]">
+                    <h2 className="m-0 text-[18px] font-extrabold text-[var(--gold)]">
                       CÀI ĐẶT MEME BEAT
                     </h2>
                     <button
@@ -3527,17 +3562,17 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         sfx.playClick();
                         setSettingsModalOpen(false);
                       }}
-                      className="min-h-[40px] px-[14px] bg-[#ff6ac8] text-[#1a0a24] font-extrabold text-xs cursor-pointer"
+                      className="min-h-[40px] px-[14px] bg-[var(--gold)] text-[var(--text-on-accent)] border-2 border-[var(--gold-deep)] rounded-[var(--radius-sm)] shadow-[0_3px_0_0_var(--gold-deep)] font-extrabold text-xs cursor-pointer pixel-focus focus-visible:outline-none"
                     >
                       ĐÓNG
                     </button>
                   </div>
 
-                  <div className="text-[12px] font-bold text-[#8ae8ff] tracking-[1px]">
+                  <div className="text-xs font-bold text-[var(--sky)] tracking-[0.06em]">
                     ÂM THANH &amp; HIỆU CHỈNH ĐỘ TRỄ
                   </div>
 
-                  <label className="flex items-center justify-between gap-3 text-sm">
+                  <label className="flex items-center justify-between gap-3 text-sm text-[var(--text)]">
                     <span>Âm lượng nhạc ({Math.round(beatSettings.volume * 100)}%)</span>
                     <input
                       type="range"
@@ -3548,11 +3583,11 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                       onChange={(e) =>
                         updateBeatSettings({ volume: Number(e.target.value) / 100 })
                       }
-                      className="w-[220px] accent-[#ff6ac8] cursor-pointer"
+                      className="w-[220px] accent-[var(--gold)] cursor-pointer"
                     />
                   </label>
 
-                  <div className="p-3 bg-[#1a1036] border-2 border-[#2e2456]">
+                  <div className="p-3 bg-[var(--bg)] border-2 border-[var(--ink)] rounded-[var(--radius-sm)]">
                     <BeatAudioCalibration
                       audioOffsetMs={beatSettings.audioOffsetMs}
                       muted={muted}
@@ -3562,7 +3597,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                     />
                   </div>
 
-                  <div className="text-[12px] font-bold text-[#8ae8ff] tracking-[1px]">
+                  <div className="text-xs font-bold text-[var(--sky)] tracking-[0.06em]">
                     NHẬN DIỆN &amp; ĐƯỜNG NHỊP
                   </div>
 
@@ -3574,7 +3609,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         setSettingsModalOpen(false);
                         setScreenPhase('POSE_CHECK');
                       }}
-                      className="min-h-[44px] bg-[#1e1440] text-white border-2 border-[#3a2c6a] hover:border-[#ff6ac8] text-[13px] font-bold cursor-pointer"
+                      className="min-h-[44px] bg-[var(--panel-2)] text-[var(--text)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-[13px] font-bold cursor-pointer pixel-focus focus-visible:outline-none"
                     >
                       Kiểm tra Pose
                     </button>
@@ -3586,7 +3621,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         setTestMode(next);
                         testModeRef.current = next;
                       }}
-                      className="min-h-[44px] bg-[#1e1440] text-white border-2 border-[#3a2c6a] hover:border-[#ff6ac8] text-[13px] font-bold cursor-pointer"
+                      className="min-h-[44px] bg-[var(--panel-2)] text-[var(--text)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-[13px] font-bold cursor-pointer pixel-focus focus-visible:outline-none"
                     >
                       {testMode
                         ? 'Chế độ thử: ĐANG BẬT (1–5)'
@@ -3600,7 +3635,7 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                           scrollDir: beatSettings.scrollDir === 'up' ? 'down' : 'up',
                         });
                       }}
-                      className="min-h-[44px] bg-[#1e1440] text-white border-2 border-[#3a2c6a] hover:border-[#ff6ac8] text-[13px] font-bold cursor-pointer"
+                      className="min-h-[44px] bg-[var(--panel-2)] text-[var(--text)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-[13px] font-bold cursor-pointer pixel-focus focus-visible:outline-none"
                     >
                       Hướng cuộn:{' '}
                       {beatSettings.scrollDir === 'up' ? 'Dưới lên' : 'Trên xuống'}
@@ -3611,18 +3646,18 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         sfx.playClick();
                         updateBeatSettings({ screenShake: !beatSettings.screenShake });
                       }}
-                      className="min-h-[44px] bg-[#1e1440] text-white border-2 border-[#3a2c6a] hover:border-[#ff6ac8] text-[13px] font-bold cursor-pointer"
+                      className="min-h-[44px] bg-[var(--panel-2)] text-[var(--text)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-[13px] font-bold cursor-pointer pixel-focus focus-visible:outline-none"
                     >
                       Rung màn khi sai: {beatSettings.screenShake ? 'BẬT' : 'TẮT'}
                     </button>
                   </div>
 
-                  <div className="text-[12px] font-bold text-[#8ae8ff] tracking-[1px]">
+                  <div className="text-xs font-bold text-[var(--sky)] tracking-[0.06em]">
                     NHẠC TÙY CHỈNH &amp; MÀN HÌNH
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="min-h-[44px] bg-[#1e1440] text-white border-2 border-[#3a2c6a] hover:border-[#ff6ac8] text-[13px] font-bold cursor-pointer flex items-center justify-center px-2">
+                    <label className="min-h-[44px] bg-[var(--panel-2)] text-[var(--text)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-[13px] font-bold cursor-pointer flex items-center justify-center px-2">
                       Nhập nhạc (JSON)
                       <input
                         type="file"
@@ -3637,26 +3672,26 @@ export const BeatGame: React.FC<BeatGameProps> = ({
                         sfx.playClick();
                         void toggleFullscreen();
                       }}
-                      className="min-h-[44px] bg-[#1e1440] text-white border-2 border-[#3a2c6a] hover:border-[#ff6ac8] text-[13px] font-bold cursor-pointer"
+                      className="min-h-[44px] bg-[var(--panel-2)] text-[var(--text)] border-2 border-[var(--ink)] hover:border-[var(--gold)] rounded-[var(--radius-sm)] text-[13px] font-bold cursor-pointer pixel-focus focus-visible:outline-none"
                     >
                       {isFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'}
                     </button>
                   </div>
 
                   {chartFileError && (
-                    <div className="p-2 bg-[#ff5a6a]/15 border border-[#ff5a6a] text-xs text-[#ff5a6a]">
+                    <div className="p-2 bg-[var(--rose)]/15 border-2 border-[var(--rose)] rounded-[var(--radius-sm)] text-xs text-[var(--rose)]">
                       {chartFileError}
                     </div>
                   )}
                   {chartFileNotice && (
-                    <div className="p-2 bg-[#5aff8c]/15 border border-[#5aff8c] text-xs text-[#5aff8c]">
+                    <div className="p-2 bg-[var(--green)]/15 border-2 border-[var(--green)] rounded-[var(--radius-sm)] text-xs text-[var(--green)]">
                       {chartFileNotice}
                     </div>
                   )}
 
-                  <div className="text-[11px] text-[#c8c0e8] border-t border-[#2e2456] pt-2">
-                    Phím tắt: <b>Space</b> Chốt nhịp · <b>P</b> Tạm dừng · <b>M</b> Tắt tiếng ·{' '}
-                    <b>F</b> Toàn màn hình · <b>1–5</b> Đổi pose giả
+                  <div className="text-xs text-[var(--muted)] border-t-2 border-[var(--ink)] pt-2">
+                    Phím tắt: <b className="text-[var(--text)]">Space</b> Chốt nhịp · <b className="text-[var(--text)]">P</b> Tạm dừng · <b className="text-[var(--text)]">M</b> Tắt tiếng ·{' '}
+                    <b className="text-[var(--text)]">F</b> Toàn màn hình · <b className="text-[var(--text)]">1–5</b> Đổi pose giả
                   </div>
                 </div>
               </div>

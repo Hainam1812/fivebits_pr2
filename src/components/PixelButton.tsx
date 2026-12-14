@@ -61,8 +61,8 @@ export const PixelButton: React.FC<PixelButtonProps> = ({
       onClick={handleClick}
       className={[
         'theme-btn font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 select-none cursor-pointer',
-        'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
-        'disabled:opacity-50 disabled:cursor-not-allowed',
+        'pixel-focus focus-visible:outline-none',
+        'disabled:cursor-not-allowed',
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className,

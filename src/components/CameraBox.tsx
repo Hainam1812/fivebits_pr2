@@ -23,19 +23,20 @@ export const CameraBox: React.FC<CameraBoxProps> = React.memo(({
   isFlapping,
 }) => {
   const { theme } = useTheme();
+  const isPixel = theme === 'pixel';
 
   return (
     <div
       aria-label="Khung camera điều khiển pose"
       className={[
         'relative w-full aspect-[4/3] overflow-hidden',
-        theme === 'pixel'
-          ? 'bg-[#0C1020] border-[3px] rounded-[8px] shadow-[3px_4px_0_#070A15]'
+        isPixel
+          ? 'bg-[var(--bg)] border-[3px] rounded-[var(--radius-md)] shadow-[var(--shadow-hard)]'
           : 'bg-[#0B1126] border rounded-[14px] shadow-[0_6px_20px_rgba(0,0,0,0.45)]',
         isFlapping && controlMode === 'pose'
-          ? 'border-[var(--accent-success)]'
-          : theme === 'pixel'
-            ? 'border-[#070A15]'
+          ? 'border-[var(--green)]'
+          : isPixel
+            ? 'border-[var(--gold)]'
             : 'border-[rgba(148,163,255,0.35)]',
       ].join(' ')}
     >
@@ -61,17 +62,17 @@ export const CameraBox: React.FC<CameraBoxProps> = React.memo(({
       />
 
       {/* Góc nhãn nhỏ */}
-      <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded-[4px] bg-[#070A15]/75 pointer-events-none">
-        <span className="font-numeric text-[8px] sm:text-[9px] text-[var(--accent-info)]">
+      <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--scrim)]/80 pointer-events-none">
+        <span className="font-numeric text-xs text-[var(--sky)]">
           CAM
         </span>
       </div>
 
       {/* Trạng thái đang bật camera */}
       {controlMode === 'pose' && !cameraReady && !cameraError && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-2 text-center gap-1 bg-[#0C1020]/90">
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-2 text-center gap-1 bg-[var(--bg)]/90">
           <PixelCameraIcon size={22} />
-          <span className="font-body font-semibold text-[10px] sm:text-xs text-[var(--accent-info)] leading-tight">
+          <span className="font-body font-semibold text-xs text-[var(--sky)] leading-tight">
             Đang bật camera...
           </span>
         </div>
@@ -79,9 +80,9 @@ export const CameraBox: React.FC<CameraBoxProps> = React.memo(({
 
       {/* Trạng thái lỗi camera */}
       {controlMode === 'pose' && cameraError && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-2 text-center gap-1 bg-[#0C1020]/95">
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-2 text-center gap-1 bg-[var(--bg)]/95">
           <PixelWarningIcon size={20} />
-          <span className="font-body font-bold text-[10px] sm:text-xs text-[var(--accent-danger)] leading-tight">
+          <span className="font-body font-bold text-xs text-[var(--coral)] leading-tight">
             Lỗi camera
           </span>
         </div>
@@ -89,11 +90,11 @@ export const CameraBox: React.FC<CameraBoxProps> = React.memo(({
 
       {/* Chế độ thử Space */}
       {controlMode === 'space' && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-2 text-center gap-1 bg-[#0C1020]/90">
-          <span className="font-numeric text-[9px] sm:text-[10px] text-[var(--accent-primary)]">
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-2 text-center gap-1 bg-[var(--bg)]/90">
+          <span className="font-numeric text-xs text-[var(--gold)]">
             SPACE
           </span>
-          <span className="font-body font-semibold text-[10px] sm:text-xs text-[var(--text-secondary)] leading-tight">
+          <span className="font-body font-semibold text-xs text-[var(--muted)] leading-tight">
             Chế độ thử
           </span>
         </div>

@@ -17,6 +17,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStart,
 }) => {
   const { theme } = useTheme();
+  const isPixel = theme === 'pixel';
   const clearedCount = highScores.clearedMemeIds.filter((id) =>
     MEMES.some((m) => m.id === id)
   ).length;
@@ -29,29 +30,38 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <p
           className={[
             'mb-4',
-            theme === 'pixel'
-              ? 'font-numeric text-[10px] sm:text-xs text-[var(--accent-info)] tracking-widest'
+            isPixel
+              ? 'font-numeric text-xs text-[var(--sky)] tracking-[0.08em]'
               : 'font-display font-bold text-xs sm:text-sm text-[#C4B5FD] uppercase tracking-[0.08em]',
           ].join(' ')}
         >
-          {theme === 'pixel'
+          {isPixel
             ? 'MEDIAPIPE AI · 30S CHALLENGE'
             : 'NHẬN DIỆN BIỂU CẢM & CỬ CHỈ VỚI MEDIAPIPE'}
         </p>
 
         {/* Main Hero Card */}
         <div
-          className={[
-            'theme-panel px-6 py-8 sm:px-12 sm:py-10 mb-8 w-full',
-            theme === 'pixel' ? '!border-[#E8C27A]' : '',
-          ].join(' ')}
+          style={
+            isPixel
+              ? ({ '--frame-color': 'var(--gold)' } as React.CSSProperties)
+              : undefined
+          }
+          className="theme-panel px-6 py-8 sm:px-12 sm:py-10 mb-8 w-full"
         >
-          <h1 className="hero-logo-text text-5xl sm:text-6xl md:text-7xl font-bold leading-none tracking-tight select-none">
+          <h1
+            className={[
+              'hero-logo-text font-bold select-none',
+              isPixel
+                ? 'text-[clamp(1.3rem,4.2vw,3.15rem)] leading-[1.28]'
+                : 'text-4xl sm:text-6xl md:text-7xl leading-none tracking-tight',
+            ].join(' ')}
+          >
             MEME MIMIC
           </h1>
-          <p className="font-body font-semibold text-base sm:text-lg text-[var(--text-secondary)] mt-5 max-w-lg mx-auto leading-relaxed">
+          <p className="font-body font-semibold text-base sm:text-lg text-[var(--muted)] mt-5 max-w-lg mx-auto leading-relaxed">
             Bắt chước biểu cảm khuôn mặt và động tác tay trước camera trong 30 giây. Giữ độ giống từ{' '}
-            <span className="font-numeric text-xs sm:text-sm text-[var(--accent-primary)]">
+            <span className="font-numeric text-xs sm:text-sm text-[var(--gold)]">
               {thresholdPct}%
             </span>{' '}
             trở lên qua chuỗi khung hình ổn định để chiến thắng!
@@ -59,8 +69,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         {/* Blinking PRESS START in Pixel; Subtle Tagline in Navy */}
-        {theme === 'pixel' ? (
-          <p className="font-numeric text-xs sm:text-sm text-[var(--accent-success)] tracking-widest mb-5 animate-pixel-blink">
+        {isPixel ? (
+          <p className="font-numeric text-xs sm:text-sm text-[var(--green)] tracking-[0.08em] mb-5 animate-pixel-blink">
             PRESS START
           </p>
         ) : (
@@ -71,22 +81,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
         {/* Primary CTA */}
         <PixelButton variant="start" size="lg" onClick={onStart}>
-          START
+          <span className={isPixel ? 'font-numeric text-sm sm:text-base' : ''}>
+            START
+          </span>
         </PixelButton>
 
         {/* High Score Summary (Unboxed clean metadata) */}
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-sm sm:text-base text-[var(--text-secondary)] font-body font-semibold">
-          <span className="inline-flex items-center gap-2 text-[var(--accent-primary)]">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-sm sm:text-base text-[var(--muted)] font-body font-semibold">
+          <span className="inline-flex items-center gap-2">
             <PixelTrophyIcon size={18} />
             <span>ĐÃ CHINH PHỤC:</span>
-            <span className="font-numeric text-xs sm:text-sm">
+            <span className="font-numeric text-xs sm:text-sm text-[var(--gold)]">
               {clearedCount}/{MEMES.length}
             </span>
           </span>
           <span aria-hidden="true">·</span>
           <span className="inline-flex items-center gap-2">
             <span>KỶ LỤC NHANH NHẤT:</span>
-            <span className="font-numeric text-xs sm:text-sm text-[var(--text-primary)]">
+            <span className="font-numeric text-xs sm:text-sm text-[var(--gold)]">
               {highScores.fastestWinSeconds !== null
                 ? `${highScores.fastestWinSeconds.toFixed(1)}s`
                 : '--'}
@@ -95,7 +107,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         {/* Privacy Notice */}
-        <p className="mt-8 font-body font-medium text-sm sm:text-base text-[var(--text-muted)] max-w-md leading-relaxed">
+        <p className="mt-8 font-body font-medium text-sm sm:text-base text-[var(--muted)] max-w-md leading-relaxed">
           Mọi xử lý chạy trên trình duyệt, không lưu hay gửi ảnh/video đi đâu cả (model chỉ được tải từ CDN).
         </p>
       </div>

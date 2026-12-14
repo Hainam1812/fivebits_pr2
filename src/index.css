@@ -12,90 +12,200 @@
   }
 }
 
-.font-display {
-  font-family: var(--font-display);
+@layer components {
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-numeric {
+    font-family: var(--font-numeric);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-body {
+    font-family: var(--font-body);
+  }
+
+  .pixelated {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  /* ============================================================================
+   * Midnight & Champagne Background Dot Grid (Pixel Theme)
+   * ============================================================================ */
+
+  [data-theme="pixel"] .pixel-dot-bg {
+    background-color: var(--bg);
+    background-image: radial-gradient(
+      rgba(154, 160, 189, 0.28) 1px,
+      transparent 1px
+    );
+    background-size: 24px 24px;
+  }
+
+  /* ============================================================================
+   * Soft Pixel Frames & Theme-Adaptive Surfaces
+   * ============================================================================ */
+
+  .pixel-frame {
+    --frame-color: var(--ink);
+    background-color: var(--panel);
+    border: var(--border-width-card) solid var(--frame-color);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-hard);
+  }
+
+  .pixel-frame-sm {
+    --frame-color: var(--ink);
+    background-color: var(--panel);
+    border: var(--border-width-sm) solid var(--frame-color);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  .theme-panel {
+    --frame-color: var(--border-ink);
+    background-color: var(--bg-surface);
+    border: var(--border-width-card) solid var(--frame-color);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-card);
+  }
+
+  .theme-card {
+    background-color: var(--bg-surface);
+    border: var(--border-width-card) solid var(--card-accent, var(--border-ink));
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    transition:
+      transform 120ms steps(2, end),
+      border-color 120ms ease;
+  }
+
+  [data-theme="pixel"] .theme-card:hover {
+    transform: translateY(-2px);
+  }
+
+  [data-theme="pixel"] .theme-card:active {
+    transform: translateY(3px);
+    box-shadow: none;
+  }
+
+  [data-theme="navy"] .theme-card {
+    transition:
+      transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 150ms ease;
+    box-shadow:
+      0 8px 30px rgba(0, 0, 0, 0.35),
+      0 0 22px var(--card-glow, rgba(148, 163, 255, 0.14));
+  }
+
+  [data-theme="navy"] .theme-card[data-selected="true"] {
+    box-shadow:
+      0 12px 34px rgba(0, 0, 0, 0.45),
+      0 0 30px var(--card-glow-strong, rgba(52, 211, 153, 0.38));
+  }
+
+  .theme-subpanel {
+    background-color: var(--bg-surface-alt);
+    border: var(--border-width-sm) solid var(--border-subtle);
+    border-radius: var(--radius-control);
+  }
+
+  [data-theme="pixel"] .theme-subpanel {
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  .theme-alert {
+    background-color: var(--bg-surface);
+    border: var(--border-width-card) solid var(--accent-warn);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  [data-theme="pixel"] .theme-alert {
+    border-color: var(--coral);
+    box-shadow: var(--shadow-hard);
+  }
+
+  .theme-pill {
+    border-radius: var(--radius-pill);
+    border: var(--border-width-sm) solid var(--border-ink);
+  }
+
+  [data-theme="pixel"] .theme-pill {
+    border-radius: var(--radius-xs);
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  [data-theme="navy"] .theme-pill {
+    border-color: transparent;
+  }
+
+  /* Focus & Inputs */
+  [data-theme="pixel"] .pixel-focus:focus-visible {
+    outline: 3px solid var(--sky);
+    outline-offset: 2px;
+  }
+
+  [data-theme="pixel"] .pixel-input {
+    background-color: var(--panel);
+    color: var(--text);
+    border: 2px solid var(--ink);
+    border-radius: var(--radius-sm);
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+
+  [data-theme="pixel"] .pixel-input:focus-visible {
+    outline: none;
+    border-color: var(--gold);
+    box-shadow: 0 0 0 2px var(--gold-deep);
+  }
+
+  /* ============================================================================
+   * Theme-Adaptive Buttons ("Soft Pixel" 3D Press & Secondary Outline)
+   * ============================================================================ */
+
+  .theme-btn {
+    font-family: var(--font-body);
+    font-weight: 800;
+    border-radius: var(--radius-control);
+    border: var(--border-width-card) solid var(--border-ink);
+    box-shadow: var(--shadow-btn);
+  transition:
+    transform 120ms steps(2, end),
+    box-shadow 120ms steps(2, end),
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 
-.font-numeric {
-  font-family: var(--font-numeric);
-  font-variant-numeric: tabular-nums;
+[data-theme="pixel"] .theme-btn:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
 }
 
-.font-body {
-  font-family: var(--font-body);
+[data-theme="pixel"] .theme-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
 }
 
-.pixelated {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+[data-theme="pixel"] .theme-btn:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: none;
 }
 
-/* ============================================================================
- * Theme-Adaptive Surfaces (Shared across all components)
- * ============================================================================ */
-
-.theme-panel {
-  background-color: var(--bg-surface);
-  border: var(--border-width-card) solid var(--border-ink);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-card);
+[data-theme="pixel"] .theme-btn:disabled {
+  background-color: var(--panel-2);
+  color: var(--muted);
+  border-color: var(--ink);
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: 1;
 }
 
-.theme-card {
-  background-color: var(--bg-surface);
-  border: var(--border-width-card) solid var(--card-accent, var(--border-ink));
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-}
-
-[data-theme="navy"] .theme-card {
-  box-shadow:
-    0 8px 30px rgba(0, 0, 0, 0.35),
-    0 0 22px var(--card-glow, rgba(148, 163, 255, 0.14));
-}
-
-[data-theme="navy"] .theme-card[data-selected="true"] {
-  box-shadow:
-    0 12px 34px rgba(0, 0, 0, 0.45),
-    0 0 30px var(--card-glow-strong, rgba(52, 211, 153, 0.38));
-}
-
-.theme-subpanel {
-  background-color: var(--bg-surface-alt);
-  border: var(--border-width-sm) solid var(--border-subtle);
-  border-radius: var(--radius-control);
-}
-
-.theme-alert {
-  background-color: var(--bg-surface);
-  border: var(--border-width-card) solid var(--accent-warn);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-}
-
-[data-theme="pixel"] .theme-alert {
-  border-color: var(--border-ink);
-  box-shadow: 4px 6px 0 var(--border-ink);
-}
-
-.theme-pill {
-  border-radius: var(--radius-pill);
-  border: var(--border-width-sm) solid var(--border-ink);
-}
-
-[data-theme="navy"] .theme-pill {
-  border-color: transparent;
-}
-
-/* ============================================================================
- * Theme-Adaptive Buttons
- * ============================================================================ */
-
-.theme-btn {
-  font-family: var(--font-display);
-  border-radius: var(--radius-control);
-  border: var(--border-width-card) solid var(--border-ink);
-  box-shadow: var(--shadow-btn);
+[data-theme="navy"] .theme-btn {
+  border-width: 1px;
+  border-color: rgba(148, 163, 255, 0.22);
   transition:
     transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -103,13 +213,8 @@
     border-color 150ms ease;
 }
 
-.theme-btn:hover:not(:disabled) {
+[data-theme="navy"] .theme-btn:hover:not(:disabled) {
   box-shadow: var(--shadow-btn-hover);
-}
-
-[data-theme="pixel"] .theme-btn:active:not(:disabled) {
-  transform: translate(3px, 4px);
-  box-shadow: var(--shadow-btn-active);
 }
 
 [data-theme="navy"] .theme-btn:active:not(:disabled) {
@@ -117,47 +222,58 @@
   box-shadow: var(--shadow-btn-active);
 }
 
-/* Button Variants per Theme */
+/* Button Variants in Pixel Theme */
 [data-theme="pixel"] .theme-btn-start,
 [data-theme="pixel"] .theme-btn-gold {
-  background-color: #e8c27a;
-  color: #070a15;
-  border-color: #070a15;
+  background-color: var(--gold);
+  color: var(--text-on-accent);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 0 0 var(--gold-deep);
 }
 [data-theme="pixel"] .theme-btn-start:hover:not(:disabled),
 [data-theme="pixel"] .theme-btn-gold:hover:not(:disabled) {
-  background-color: #f0cf8f;
+  background-color: color-mix(in srgb, var(--gold) 88%, var(--text) 12%);
+  box-shadow: 0 6px 0 0 var(--gold-deep);
 }
 
 [data-theme="pixel"] .theme-btn-primary {
-  background-color: #62b6f7;
-  color: #070a15;
-  border-color: #070a15;
+  background-color: var(--sky);
+  color: var(--text-on-accent);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 0 0 color-mix(in srgb, var(--sky) 55%, var(--ink) 45%);
 }
 [data-theme="pixel"] .theme-btn-primary:hover:not(:disabled) {
-  background-color: #7cc5fa;
+  background-color: color-mix(in srgb, var(--sky) 88%, var(--text) 12%);
+  box-shadow: 0 6px 0 0 color-mix(in srgb, var(--sky) 55%, var(--ink) 45%);
 }
 
 [data-theme="pixel"] .theme-btn-outline {
-  background-color: #1f2650;
-  color: #f3efe6;
-  border-color: #070a15;
+  background-color: transparent;
+  color: var(--text);
+  border: 2px solid var(--muted);
+  border-radius: var(--radius-md);
+  box-shadow: none;
 }
 [data-theme="pixel"] .theme-btn-outline:hover:not(:disabled) {
-  background-color: #293266;
+  background-color: var(--panel-2);
+  border-color: var(--text);
+  box-shadow: var(--shadow-hard-sm);
+}
+[data-theme="pixel"] .theme-btn-outline:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: none;
 }
 
 [data-theme="pixel"] .theme-btn-active-tab {
-  background-color: #e8c27a;
-  color: #070a15;
-  border-color: #070a15;
+  background-color: var(--gold);
+  color: var(--text-on-accent);
+  border: 2px solid var(--ink);
+  box-shadow: var(--shadow-hard-sm);
 }
 
-[data-theme="navy"] .theme-btn {
-  border-width: 1px;
-  border-color: rgba(148, 163, 255, 0.22);
-}
-
+/* Button Variants in Navy Theme */
 [data-theme="navy"] .theme-btn-start {
   background: linear-gradient(135deg, #14b8a6 0%, #0ea5e9 100%);
   color: #071324;
@@ -209,17 +325,19 @@
 }
 
 /* ============================================================================
- * Title Logo Styling
+ * Title Logo Styling (Tokenized, NO blur glow in Pixel)
  * ============================================================================ */
 
 [data-theme="pixel"] .hero-logo-text {
-  font-family: var(--font-display);
-  color: #f3efe6;
-  -webkit-text-stroke: 2px #070a15;
+  font-family: var(--font-num);
+  color: var(--text);
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2px var(--ink);
   text-shadow:
-    3px 3px 0 #070a15,
-    5px 6px 0 #e8c27a,
-    8px 9px 0 #070a15;
+    2px 2px 0 var(--ink),
+    4px 5px 0 var(--gold),
+    6px 7px 0 var(--gold-deep),
+    8px 9px 0 var(--ink);
 }
 
 [data-theme="navy"] .hero-logo-text {
@@ -244,6 +362,7 @@
     transparent 2px,
     transparent 6px
   );
+}
 }
 
 /* ============================================================================
@@ -294,7 +413,7 @@
 }
 
 .animate-firefly {
-  animation: firefly-float var(--ff-dur, 4.2s) ease-in-out infinite;
+  animation: firefly-float var(--ff-dur, 4.2s) steps(4, end) infinite;
 }
 
 @keyframes cat-walk {
@@ -307,7 +426,7 @@
 }
 
 .animate-cat-walk {
-  animation: cat-walk 26s linear infinite;
+  animation: cat-walk 26s steps(120, end) infinite;
 }
 
 @keyframes prop-hop {
@@ -326,7 +445,7 @@
 }
 
 .animate-prop-hop {
-  animation: prop-hop 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: prop-hop 0.42s steps(4, end);
 }
 
 @keyframes particle-burst {
@@ -341,7 +460,11 @@
 }
 
 .animate-particle-burst {
-  animation: particle-burst 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: particle-burst 0.52s steps(6, end) forwards;
+}
+
+.decor-paused * {
+  animation-play-state: paused !important;
 }
 
 @keyframes pixel-pop {
@@ -551,6 +674,75 @@
   animation: beatBlink 1s steps(2) infinite;
 }
 
+@keyframes header-wave {
+  0%,
+  100% {
+    transform: translateY(0.75px);
+  }
+  50% {
+    transform: translateY(-1.25px);
+  }
+}
+
+@keyframes header-wave-pixel {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  12.5%,
+  25% {
+    transform: translateY(-1px);
+  }
+  37.5%,
+  50% {
+    transform: translateY(0px);
+  }
+  62.5%,
+  75% {
+    transform: translateY(1px);
+  }
+  87.5% {
+    transform: translateY(0px);
+  }
+}
+
+.animate-header-wave-letter {
+  display: inline-block;
+  will-change: transform;
+}
+
+[data-theme="pixel"] .animate-header-wave-letter {
+  animation: header-wave-pixel 1.6s steps(1, end) infinite;
+  animation-delay: calc(var(--letter-phase, 0) * -0.2s);
+}
+
+[data-theme="navy"] .animate-header-wave-letter {
+  animation: header-wave 2.2s ease-in-out infinite;
+  animation-delay: calc(var(--letter-phase, 0) * -0.275s);
+}
+
+.header-brand-gradient {
+  background-image: linear-gradient(
+    95deg,
+    #fef08a 0%,
+    #e8c27a 32%,
+    #62b6f7 68%,
+    #c4b5fd 100%
+  );
+  background-size: 2200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+[data-theme="pixel"] .header-brand-shadow {
+  filter: drop-shadow(2px 2px 0 var(--ink));
+}
+
+[data-theme="navy"] .header-brand-shadow {
+  filter: drop-shadow(0 2px 10px rgba(98, 182, 247, 0.25));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pixel-blink,
   .animate-star-twinkle,
@@ -568,7 +760,8 @@
   .animate-stagger-2,
   .animate-meme-flip,
   .animate-new-best,
-  .animate-beat-blink {
+  .animate-beat-blink,
+  .animate-header-wave-letter {
     animation: none !important;
   }
 }

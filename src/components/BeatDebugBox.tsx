@@ -57,7 +57,7 @@ export const BeatDebugBox: React.FC<BeatDebugBoxProps> = ({
       {/* Khối ẢNH bắt buộc theo chính sách ?debug=1 */}
       <div className="theme-subpanel p-3.5 flex flex-col gap-2 text-xs font-body">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          <span className="font-display font-bold text-[var(--accent-primary)]">
+          <span className="font-body font-extrabold text-[var(--accent-primary)]">
             ẢNH (?debug=1)
           </span>
           <span>
@@ -86,7 +86,7 @@ export const BeatDebugBox: React.FC<BeatDebugBoxProps> = ({
           </span>
         </div>
 
-        <div className="text-[11px] text-[var(--text-secondary)]">
+        <div className="text-xs text-[var(--text-secondary)]">
           <strong>Đang dùng bậc dự phòng:</strong>{' '}
           {diag.activeFallbacks.length === 0
             ? 'Không có (tất cả ảnh hiển thị dùng asset gốc)'
@@ -95,7 +95,7 @@ export const BeatDebugBox: React.FC<BeatDebugBoxProps> = ({
                 .join(' | ')}
         </div>
 
-        <div className="text-[11px] text-[var(--text-secondary)]">
+        <div className="text-xs text-[var(--text-secondary)]">
           <strong>Asset mong đợi không tìm thấy:</strong>{' '}
           {diag.missingExpected.length === 0
             ? 'Không có'
@@ -135,7 +135,7 @@ export const BeatDebugBox: React.FC<BeatDebugBoxProps> = ({
               </strong>
             </span>
             {debugSnap?.poses && (
-              <span className="w-full font-numeric text-[11px] text-[var(--text-secondary)]">
+              <span className="w-full font-numeric text-xs text-[var(--text-secondary)]">
                 5 Pose:{' '}
                 {[1, 2, 3, 4, 5]
                   .map(

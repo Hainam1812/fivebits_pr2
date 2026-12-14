@@ -29,9 +29,9 @@ interface MemeCardProps {
 }
 
 const DIFFICULTY_PILL_CLASSES: Record<MemeDifficulty, string> = {
-  Easy: 'bg-[#34D3A0]/15 text-[#34D3A0] border-[#34D3A0]/50',
-  Normal: 'bg-[#62B6F7]/15 text-[#62B6F7] border-[#62B6F7]/50',
-  Hard: 'bg-[#FF4D4D]/15 text-[#FF4D4D] border-[#FF4D4D]/50',
+  Easy: 'bg-[var(--green)]/15 text-[var(--green)] border-[var(--green)]/60',
+  Normal: 'bg-[var(--sky)]/15 text-[var(--sky)] border-[var(--sky)]/60',
+  Hard: 'bg-[var(--rose)]/15 text-[var(--rose)] border-[var(--rose)]/60',
 };
 
 const MemeSelectCard: React.FC<MemeCardProps> = ({
@@ -42,11 +42,13 @@ const MemeSelectCard: React.FC<MemeCardProps> = ({
   isSelected,
   onSelect,
 }) => {
+  const isPixel = theme === 'pixel';
   const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
   const accentStyle = resolveMemeAccent(meme, index, theme);
   const difficulty = resolveMemeDifficulty(meme);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (isPixel) return;
     if (window.innerWidth < 768) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -59,6 +61,7 @@ const MemeSelectCard: React.FC<MemeCardProps> = ({
   };
 
   const resetTilt = () => {
+    if (isPixel) return;
     setTilt({ rx: 0, ry: 0 });
   };
 
@@ -74,25 +77,26 @@ const MemeSelectCard: React.FC<MemeCardProps> = ({
       onMouseLeave={resetTilt}
       style={
         {
-          transform: `perspective(750px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+          transform: !isPixel
+            ? `perspective(750px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`
+            : undefined,
           '--card-accent': accentStyle.border,
           '--card-glow': accentStyle.glow,
           '--card-glow-strong': accentStyle.glowStrong,
         } as React.CSSProperties
       }
       className={[
-        'theme-card group text-left p-4 flex flex-col gap-3 cursor-pointer transition-transform duration-150',
-        'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
-        theme === 'pixel'
-          ? 'hover:-translate-y-1 active:translate-x-[3px] active:translate-y-[4px] active:shadow-none'
-          : 'hover:-translate-y-1 active:translate-y-0.5',
+        'theme-card group text-left p-4 flex flex-col gap-3 cursor-pointer',
+        isPixel
+          ? 'pixel-focus focus-visible:outline-none'
+          : 'transition-transform duration-150 hover:-translate-y-1 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
       ].join(' ')}
     >
       {/* Top Row: Difficulty Pill + Cleared Status */}
       <div className="flex items-center justify-between gap-2 w-full">
         <span
           className={[
-            'theme-pill font-display font-bold text-[11px] uppercase tracking-[0.06em] px-2.5 py-0.5 border',
+            'theme-pill font-display font-bold text-xs uppercase tracking-[0.06em] px-2.5 py-0.5 border',
             DIFFICULTY_PILL_CLASSES[difficulty],
           ].join(' ')}
         >
@@ -100,12 +104,12 @@ const MemeSelectCard: React.FC<MemeCardProps> = ({
         </span>
 
         {isCleared ? (
-          <span className="inline-flex items-center gap-1 font-display font-bold text-xs text-[var(--accent-success)]">
+          <span className="inline-flex items-center gap-1 font-body font-extrabold text-xs text-[var(--green)] tracking-[0.04em]">
             <PixelCheckIcon size={15} />
             <span>ĐẠT</span>
           </span>
         ) : (
-          <span className="font-numeric text-[10px] text-[var(--text-secondary)]">
+          <span className="font-numeric text-xs text-[var(--muted)]">
             POSE {meme.poseId}
           </span>
         )}
@@ -115,7 +119,8 @@ const MemeSelectCard: React.FC<MemeCardProps> = ({
       <div
         className={[
           'relative w-full aspect-square p-3 flex items-center justify-center overflow-hidden',
-          'bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-card)-4px)]',
+          'bg-[var(--bg)] border-[var(--border-width-sm)] border-[var(--border-subtle)]',
+          isPixel ? 'rounded-[var(--radius-sm)]' : 'rounded-[calc(var(--radius-card)-4px)]',
         ].join(' ')}
       >
         <img
@@ -125,7 +130,7 @@ const MemeSelectCard: React.FC<MemeCardProps> = ({
         />
 
         {/* Subtle Scanline Overlay on Unselected/Uncleared Cards in Pixel Theme */}
-        {theme === 'pixel' && !isCleared && !isSelected && (
+        {isPixel && !isCleared && !isSelected && (
           <div
             className="pixel-scanlines absolute inset-0 pointer-events-none"
             aria-hidden="true"
@@ -137,15 +142,15 @@ const MemeSelectCard: React.FC<MemeCardProps> = ({
       <div className="flex flex-col gap-1.5">
         <h2
           className={[
-            'font-display font-bold text-sm sm:text-base leading-snug transition-colors',
-            theme === 'pixel' && (isSelected || isCleared)
-              ? 'bg-[#E8C27A] text-[#070A15] px-2 py-0.5 rounded-[5px] border-2 border-[#070A15] inline-block w-fit'
-              : 'text-[var(--text-primary)]',
+            'font-body font-extrabold text-sm sm:text-base leading-snug transition-colors',
+            isPixel && (isSelected || isCleared)
+              ? 'bg-[var(--gold)] text-[var(--text-on-accent)] px-2 py-0.5 rounded-[var(--radius-sm)] border-2 border-[var(--ink)] inline-block w-fit'
+              : 'text-[var(--text)]',
           ].join(' ')}
         >
           {meme.label}
         </h2>
-        <p className="font-body font-medium text-xs sm:text-sm text-[var(--text-secondary)] leading-snug">
+        <p className="font-body font-medium text-sm text-[var(--muted)] leading-snug">
           {meme.hint}
         </p>
       </div>
@@ -164,18 +169,18 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
   return (
     <section className="relative z-10 max-w-6xl mx-auto px-4 py-6 sm:py-8">
       <div className="text-center mb-6 sm:mb-8">
-        <h1 className="font-display font-extrabold text-2xl sm:text-4xl text-[var(--text-primary)] mb-2">
+        <h1 className="font-body font-extrabold text-2xl sm:text-4xl text-[var(--text)] mb-2 tracking-[0.04em]">
           CHỌN POSE MỤC TIÊU
         </h1>
-        <p className="font-body font-semibold text-base sm:text-lg text-[var(--text-secondary)]">
+        <p className="font-body font-semibold text-base sm:text-lg text-[var(--muted)]">
           Bấm vào một thẻ pose để bật camera và bắt đầu thử thách{' '}
-          <span className="font-numeric text-xs sm:text-sm text-[var(--accent-primary)]">
+          <span className="font-numeric text-xs sm:text-sm text-[var(--gold)]">
             30s
           </span>
         </p>
 
         {!modelState.isLoading && !modelState.errorCode && !modelState.hasDataset && (
-          <p className="mt-2 inline-block theme-subpanel px-3 py-1 font-body font-semibold text-xs text-[var(--accent-info)]">
+          <p className="mt-2 inline-block theme-subpanel px-3 py-1 font-body font-semibold text-xs text-[var(--sky)]">
             Chưa có dataset, đang dùng luật
           </p>
         )}
@@ -185,10 +190,10 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
       {modelState.isLoading && (
         <div className="theme-panel p-4 sm:p-5 mb-6 max-w-xl mx-auto flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-display font-bold text-sm text-[var(--accent-primary)]">
+            <span className="font-body font-extrabold text-sm text-[var(--gold)]">
               {modelState.loadingStatus}
             </span>
-            <span className="font-body text-xs text-[var(--text-secondary)]">
+            <span className="font-body text-xs text-[var(--muted)]">
               Lần đầu tải hơi lâu
             </span>
           </div>
@@ -207,10 +212,10 @@ export const MemeSelect: React.FC<MemeSelectProps> = ({
           <div className="flex items-start gap-3">
             <PixelWarningIcon size={24} className="mt-0.5" />
             <div>
-              <p className="font-display font-bold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
+              <p className="font-body font-extrabold text-sm sm:text-base text-[var(--coral)] mb-1">
                 KHÔNG TẢI ĐƯỢC MEDIAPIPE
               </p>
-              <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] leading-snug">
+              <p className="font-body font-medium text-sm sm:text-base text-[var(--text)] leading-snug">
                 {modelState.errorMessage}
               </p>
             </div>

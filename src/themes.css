@@ -6,74 +6,127 @@
 
 :root,
 [data-theme="pixel"] {
-  /* Fonts */
+  /* Fonts (3-tier) */
   --font-display: "Pixelify Sans", "Nunito", "Be Vietnam Pro", sans-serif;
   --font-numeric: "Press Start 2P", monospace;
-  --font-body: "Nunito", "Be Vietnam Pro", sans-serif;
+  --font-num: var(--font-numeric);
+  --font-body: "Nunito", "Be Vietnam Pro", system-ui, sans-serif;
 
-  /* Core Surfaces & Ink */
-  --bg-canvas: #0c1020;
-  --bg-header: #0c1020;
-  --bg-surface: #161b33;
-  --bg-surface-alt: #1f2650;
-  --border-ink: #070a15;
-  --border-subtle: #070a15;
-
-  /* Typography Colors */
-  --text-primary: #f3efe6;
-  --text-secondary: #9aa0bd;
-  --text-muted: #8e93ad;
-  --text-on-accent: #070a15;
+  /* Core Design Tokens (Midnight & Champagne - Soft Pixel) */
+  --bg: #0c1020;
+  --bg-sidebar: #0a0e1b;
+  --panel: #161b33;
+  --panel-2: #1f2650;
+  --ink: #070a15;
+  --scrim: #070a15;
+  --text: #f3efe6;
+  --muted: #9aa0bd;
+  --lock: #8e93ad;
 
   /* Role Colors */
-  --accent-primary: #e8c27a;
-  --accent-success: #34d3a0;
-  --accent-info: #62b6f7;
-  --accent-special: #a99bff;
-  --accent-warn: #ff8c6b;
-  --accent-danger: #ff4d4d;
+  --gold: #e8c27a;
+  --gold-deep: #8f6f2c;
+  --green: #34d3a0;
+  --sky: #62b6f7;
+  --violet: #a99bff;
+  --coral: #ff8c6b;
+  --rose: #ff6b81;
 
   /* Geometry & Hard Shadows (Soft Pixel: NO blur, NO glow) */
-  --radius-panel: 10px;
-  --radius-card: 8px;
-  --radius-control: 8px;
-  --radius-pill: 6px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --shadow-hard: 4px 6px 0 0 rgba(0, 0, 0, 0.35);
+  --shadow-hard-sm: 2px 3px 0 0 rgba(0, 0, 0, 0.35);
+
+  /* Semantic Aliases mapped to Design Tokens */
+  --bg-canvas: var(--bg);
+  --bg-header: var(--bg-sidebar);
+  --bg-surface: var(--panel);
+  --bg-surface-alt: var(--panel-2);
+  --border-ink: var(--ink);
+  --border-subtle: var(--ink);
+
+  --text-primary: var(--text);
+  --text-secondary: var(--muted);
+  --text-muted: var(--lock);
+  --text-on-accent: var(--ink);
+
+  --accent-primary: var(--gold);
+  --accent-success: var(--green);
+  --accent-info: var(--sky);
+  --accent-special: var(--violet);
+  --accent-warn: var(--coral);
+  --accent-danger: var(--rose);
+
+  --radius-panel: var(--radius-lg);
+  --radius-card: var(--radius-lg);
+  --radius-control: var(--radius-md);
+  --radius-pill: var(--radius-sm);
   --border-width-card: 3px;
   --border-width-sm: 2px;
-  --shadow-card: 4px 6px 0 #070a15;
-  --shadow-sm: 3px 4px 0 #070a15;
-  --shadow-btn: 3px 4px 0 #070a15;
-  --shadow-btn-hover: 4px 5px 0 #070a15;
-  --shadow-btn-active: 0px 0px 0 #070a15;
+  --shadow-card: var(--shadow-hard);
+  --shadow-sm: var(--shadow-hard-sm);
+  --shadow-btn: 0 4px 0 0 var(--gold-deep);
+  --shadow-btn-hover: 0 6px 0 0 var(--gold-deep);
+  --shadow-btn-active: none;
 }
 
 [data-theme="navy"] {
   /* Fonts */
   --font-display: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif;
   --font-numeric: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif;
+  --font-num: var(--font-numeric);
   --font-body: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif;
 
+  /* Mapped Tokens */
+  --bg: #0b1126;
+  --bg-sidebar: rgba(12, 18, 39, 0.85);
+  --panel: #12183a;
+  --panel-2: #151b37;
+  --ink: rgba(148, 163, 255, 0.18);
+  --scrim: #070a15;
+  --text: #f1f4ff;
+  --muted: #9aa3c7;
+  --lock: #8b95bc;
+
+  --gold: #fbbf24;
+  --gold-deep: #b45309;
+  --green: #34d399;
+  --sky: #3b82f6;
+  --violet: #c084fc;
+  --coral: #fb923c;
+  --rose: #ff4d4d;
+
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 24px;
+  --shadow-hard: 0 8px 30px rgba(0, 0, 0, 0.35);
+  --shadow-hard-sm: 0 4px 16px rgba(0, 0, 0, 0.25);
+
   /* Core Surfaces & Borders */
-  --bg-canvas: #0b1126;
-  --bg-header: rgba(12, 18, 39, 0.85);
-  --bg-surface: #12183a;
-  --bg-surface-alt: #151b37;
-  --border-ink: rgba(148, 163, 255, 0.18);
+  --bg-canvas: var(--bg);
+  --bg-header: var(--bg-sidebar);
+  --bg-surface: var(--panel);
+  --bg-surface-alt: var(--panel-2);
+  --border-ink: var(--ink);
   --border-subtle: rgba(148, 163, 255, 0.14);
 
   /* Typography Colors */
-  --text-primary: #f1f4ff;
-  --text-secondary: #9aa3c7;
-  --text-muted: #8b95bc;
+  --text-primary: var(--text);
+  --text-secondary: var(--muted);
+  --text-muted: var(--lock);
   --text-on-accent: #081226;
 
   /* Role Colors */
-  --accent-primary: #fbbf24;
-  --accent-success: #34d399;
-  --accent-info: #3b82f6;
-  --accent-special: #c084fc;
-  --accent-warn: #fb923c;
-  --accent-danger: #ff4d4d;
+  --accent-primary: var(--gold);
+  --accent-success: var(--green);
+  --accent-info: var(--sky);
+  --accent-special: var(--violet);
+  --accent-warn: var(--coral);
+  --accent-danger: var(--rose);
 
   /* Geometry & Soft Shadows */
   --radius-panel: 24px;

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { PoseEngineHookState } from '../hooks/usePoseEngine';
 import { sfx } from '../lib/sfx';
 import { DEFAULT_POSE_SETTINGS } from '../lib/storage';
@@ -12,6 +12,7 @@ interface PoseSettingsDrawerProps {
   open: boolean;
   onClose: () => void;
   modelState: PoseEngineHookState;
+  onBenchmarkActiveChange?: (active: boolean) => void;
 }
 
 const MODE_OPTIONS: Array<{ value: PoseMode; label: string; desc: string }> = [
@@ -37,26 +38,25 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
   open,
   onClose,
   modelState,
+  onBenchmarkActiveChange,
 }) => {
   const { theme } = useTheme();
+  const isPixel = theme === 'pixel';
   const {
     settings,
-    datasetCounts,
     updateSettings,
-    importDatasetJson,
     runBenchmark,
   } = modelState;
 
-  const [replaceDataset, setReplaceDataset] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState<{
-    type: 'ok' | 'err';
-    text: string;
-  } | null>(null);
   const [benchRunning, setBenchRunning] = useState(false);
   const [benchProgress, setBenchProgress] = useState(0);
   const [benchError, setBenchError] = useState<string | null>(null);
   const [benchReport, setBenchReport] = useState<BenchmarkReport | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    onBenchmarkActiveChange?.(open && benchRunning);
+    return () => onBenchmarkActiveChange?.(false);
+  }, [open, benchRunning, onBenchmarkActiveChange]);
 
   useEffect(() => {
     if (!open) return;
@@ -73,31 +73,6 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
   if (!open) return null;
 
   const thresholdPct = Math.round(settings.threshold * 100);
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    try {
-      const text = await file.text();
-      const res = importDatasetJson(text, replaceDataset);
-      if (res.ok) {
-        sfx.playSelect();
-        setUploadStatus({
-          type: 'ok',
-          text: `Đã nạp ${res.result.face} mẫu mặt, ${res.result.hand} mẫu tay (bỏ qua ${res.result.skipped} vector lỗi).`,
-        });
-      } else {
-        setUploadStatus({ type: 'err', text: res.error });
-      }
-    } catch {
-      setUploadStatus({
-        type: 'err',
-        text: 'Không đọc được file JSON đã chọn.',
-      });
-    }
-  };
 
   const handleRunBenchmark = async () => {
     if (benchRunning) return;
@@ -123,17 +98,11 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
     }
   };
 
-  const formatBreakdown = (map: Record<string, number>) => {
-    const entries = Object.entries(map);
-    if (entries.length === 0) return '(trống)';
-    return entries.map(([k, v]) => `${k}: ${v}`).join(' · ');
-  };
-
   return (
     <div
       className={[
-        'fixed inset-0 z-50 flex justify-end bg-[#070A15]/70',
-        theme === 'navy' ? 'backdrop-blur-sm' : '',
+        'fixed inset-0 z-50 flex justify-end',
+        isPixel ? 'bg-[var(--scrim)]/75' : 'bg-[#070A15]/70 backdrop-blur-sm',
       ].join(' ')}
       role="dialog"
       aria-modal="true"
@@ -147,12 +116,17 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
     >
       <div className="theme-panel w-full max-w-md h-full overflow-y-auto p-5 sm:p-6 flex flex-col gap-5 rounded-none sm:rounded-l-[var(--radius-panel)]">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
+        <div
+          className={[
+            'flex items-center justify-between gap-3 pb-3',
+            isPixel ? 'border-b-2 border-[var(--ink)]' : 'border-b border-[var(--border-subtle)]',
+          ].join(' ')}
+        >
           <div className="flex items-center gap-2.5">
-            <PixelGearIcon size={20} className="text-[var(--accent-primary)]" />
+            <PixelGearIcon size={20} className="text-[var(--gold)]" />
             <h2
               id="pose-settings-title"
-              className="font-display font-extrabold text-xl text-[var(--accent-primary)]"
+              className="font-body font-extrabold text-xl text-[var(--gold)]"
             >
               Nhận diện
             </h2>
@@ -174,7 +148,7 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
 
         {/* Ưu tiên hiệu năng */}
         <div className="flex flex-col gap-2">
-          <span className="font-display font-bold text-sm text-[var(--text-primary)]">
+          <span className="font-body font-extrabold text-sm text-[var(--text)]">
             Ưu tiên
           </span>
           <div className="grid grid-cols-2 gap-2">
@@ -190,13 +164,13 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
                   }}
                   aria-pressed={active}
                   className={[
-                    'px-2.5 py-2 text-center font-display font-bold text-xs cursor-pointer transition-all',
-                    'rounded-[var(--radius-control)] border-[var(--border-width-sm)]',
+                    'px-2.5 py-2 text-center font-body font-extrabold text-xs cursor-pointer transition-all pixel-focus focus-visible:outline-none',
+                    isPixel ? 'rounded-[var(--radius-sm)] border-2' : 'rounded-[var(--radius-control)] border-[var(--border-width-sm)]',
                     active
-                      ? theme === 'pixel'
-                        ? 'bg-[#34D3A0] text-[#070A15] border-[#070A15]'
+                      ? isPixel
+                        ? 'bg-[var(--green)] text-[var(--text-on-accent)] border-[var(--ink)] shadow-[var(--shadow-hard-sm)]'
                         : 'bg-gradient-to-r from-[#10B981] to-[#14B8A6] text-white border-[rgba(52,211,153,0.5)]'
-                      : 'bg-[var(--bg-surface-alt)] text-[var(--text-primary)] border-[var(--border-subtle)]',
+                      : 'bg-[var(--panel)] text-[var(--text)] border-[var(--border-subtle)] hover:bg-[var(--panel-2)]',
                   ].join(' ')}
                 >
                   {opt.label}
@@ -204,14 +178,14 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
               );
             })}
           </div>
-          <p className="font-body text-xs text-[var(--text-secondary)]">
+          <p className="font-body text-xs sm:text-sm text-[var(--muted)]">
             {PRIORITY_OPTIONS.find((o) => o.value === settings.priority)?.desc}
           </p>
         </div>
 
         {/* Chế độ nhận diện */}
         <div className="flex flex-col gap-2">
-          <span className="font-display font-bold text-sm text-[var(--text-primary)]">
+          <span className="font-body font-extrabold text-sm text-[var(--text)]">
             Chế độ chấm điểm
           </span>
           <div className="grid grid-cols-3 gap-2">
@@ -227,13 +201,13 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
                   }}
                   aria-pressed={active}
                   className={[
-                    'px-2.5 py-2 text-center font-display font-bold text-xs cursor-pointer transition-all',
-                    'rounded-[var(--radius-control)] border-[var(--border-width-sm)]',
+                    'px-2.5 py-2 text-center font-body font-extrabold text-xs cursor-pointer transition-all pixel-focus focus-visible:outline-none',
+                    isPixel ? 'rounded-[var(--radius-sm)] border-2' : 'rounded-[var(--radius-control)] border-[var(--border-width-sm)]',
                     active
-                      ? theme === 'pixel'
-                        ? 'bg-[#E8C27A] text-[#070A15] border-[#070A15]'
+                      ? isPixel
+                        ? 'bg-[var(--gold)] text-[var(--text-on-accent)] border-[var(--ink)] shadow-[var(--shadow-hard-sm)]'
                         : 'bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white border-[rgba(192,132,252,0.5)]'
-                      : 'bg-[var(--bg-surface-alt)] text-[var(--text-primary)] border-[var(--border-subtle)]',
+                      : 'bg-[var(--panel)] text-[var(--text)] border-[var(--border-subtle)] hover:bg-[var(--panel-2)]',
                   ].join(' ')}
                 >
                   {opt.label}
@@ -241,7 +215,7 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
               );
             })}
           </div>
-          <p className="font-body text-xs text-[var(--text-secondary)]">
+          <p className="font-body text-xs sm:text-sm text-[var(--muted)]">
             {MODE_OPTIONS.find((o) => o.value === settings.mode)?.desc}
           </p>
         </div>
@@ -251,7 +225,7 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="pose-threshold-range"
-              className="font-display font-bold text-sm text-[var(--text-primary)]"
+              className="font-body font-extrabold text-sm text-[var(--text-primary)]"
             >
               Ngưỡng đạt (%)
             </label>
@@ -268,9 +242,14 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
                   const clamped = Math.min(99, Math.max(30, Math.round(raw)));
                   updateSettings({ threshold: clamped / 100 });
                 }}
-                className="w-16 px-2 py-1 text-right font-numeric text-xs bg-[var(--bg-canvas)] text-[var(--accent-primary)] border border-[var(--border-subtle)] rounded-[var(--radius-control)]"
+                className={[
+                  'w-16 px-2 py-1 text-right font-numeric text-xs text-[var(--gold)]',
+                  isPixel
+                    ? 'pixel-input'
+                    : 'bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--radius-control)]',
+                ].join(' ')}
               />
-              <span className="font-numeric text-xs text-[var(--text-secondary)]">
+              <span className="font-numeric text-xs text-[var(--muted)]">
                 %
               </span>
             </div>
@@ -286,9 +265,9 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
               const clamped = Math.min(99, Math.max(30, Number(e.target.value)));
               updateSettings({ threshold: clamped / 100 });
             }}
-            className="w-full accent-[var(--accent-primary)] cursor-pointer"
+            className="w-full accent-[var(--gold)] cursor-pointer pixel-focus"
           />
-          <p className="font-body text-xs text-[var(--text-secondary)]">
+          <p className="font-body text-xs text-[var(--muted)]">
             Thay đổi áp dụng ngay lập tức cho cả thanh độ giống và Pose Engine.
           </p>
         </div>
@@ -298,11 +277,11 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
           <div className="flex flex-col">
             <label
               htmlFor="pose-knn-k"
-              className="font-display font-bold text-sm text-[var(--text-primary)]"
+              className="font-body font-extrabold text-sm text-[var(--text)]"
             >
               k của KNN
             </label>
-            <span className="font-body text-xs text-[var(--text-secondary)]">
+            <span className="font-body text-xs text-[var(--muted)]">
               Số láng giềng gần nhất (1–25)
             </span>
           </div>
@@ -317,7 +296,12 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
               if (!Number.isFinite(raw)) return;
               updateSettings({ knnK: Math.min(25, Math.max(1, Math.round(raw))) });
             }}
-            className="w-20 px-2.5 py-1.5 text-right font-numeric text-xs bg-[var(--bg-canvas)] text-[var(--accent-primary)] border border-[var(--border-subtle)] rounded-[var(--radius-control)]"
+            className={[
+              'w-20 px-2.5 py-1.5 text-right font-numeric text-xs text-[var(--gold)]',
+              isPixel
+                ? 'pixel-input'
+                : 'bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--radius-control)]',
+            ].join(' ')}
           />
         </div>
 
@@ -325,7 +309,7 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
         <div className="flex flex-col gap-2.5">
           <label className="theme-subpanel p-3 flex items-center justify-between gap-3 cursor-pointer">
             <div className="flex flex-col">
-              <span className="font-display font-bold text-sm text-[var(--text-primary)]">
+              <span className="font-body font-extrabold text-sm text-[var(--text-primary)]">
                 Chế độ tiết kiệm pin
               </span>
               <span className="font-body text-xs text-[var(--text-secondary)]">
@@ -345,7 +329,7 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
 
           <label className="theme-subpanel p-3 flex items-center justify-between gap-3 cursor-pointer">
             <div className="flex flex-col">
-              <span className="font-display font-bold text-sm text-[var(--text-primary)]">
+              <span className="font-body font-extrabold text-sm text-[var(--text-primary)]">
                 Hiện khung xương trên camera
               </span>
               <span className="font-body text-xs text-[var(--text-secondary)]">
@@ -367,18 +351,18 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
         {/* Kiểm tra hiệu năng 10 giây */}
         <div className="theme-subpanel p-3.5 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-display font-bold text-sm text-[var(--text-primary)]">
+            <span className="font-body font-extrabold text-sm text-[var(--text-primary)]">
               Chẩn đoán hiệu năng
             </span>
             {benchReport && (
               <span
                 className={[
-                  'font-display font-bold text-xs px-2 py-0.5 rounded border',
+                  'font-body font-extrabold text-xs px-2 py-0.5 rounded-[var(--radius-xs)] border-2',
                   benchReport.verdict === 'Tốt'
-                    ? 'bg-[#34D3A0]/15 text-[var(--accent-success)] border-[var(--accent-success)]/50'
+                    ? 'bg-[var(--green)]/15 text-[var(--green)] border-[var(--green)]/60'
                     : benchReport.verdict === 'Chấp nhận được'
-                      ? 'bg-[#E8C27A]/15 text-[var(--accent-primary)] border-[var(--accent-primary)]/50'
-                      : 'bg-[#FF4D4D]/15 text-[var(--accent-danger)] border-[var(--accent-danger)]/50',
+                      ? 'bg-[var(--gold)]/15 text-[var(--gold)] border-[var(--gold)]/60'
+                      : 'bg-[var(--coral)]/15 text-[var(--coral)] border-[var(--coral)]/60',
                 ].join(' ')}
               >
                 {benchReport.verdict}
@@ -493,7 +477,7 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
                   </strong>
                 </span>
                 {benchReport.workerFallbackReason && (
-                  <span className="col-span-2 text-[11px] text-[var(--accent-primary)] leading-snug">
+                  <span className="col-span-2 text-xs text-[var(--accent-primary)] leading-snug">
                     Lý do chuyển luồng: {benchReport.workerFallbackReason}
                   </span>
                 )}
@@ -515,70 +499,13 @@ export const PoseSettingsDrawer: React.FC<PoseSettingsDrawerProps> = ({
           )}
         </div>
 
-        {/* Nạp dataset JSON */}
-        <div className="theme-subpanel p-3.5 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-display font-bold text-sm text-[var(--text-primary)]">
-              Dataset KNN (JSON)
-            </span>
-            <span className="font-numeric text-[11px] text-[var(--accent-info)]">
-              M:{datasetCounts.face} · T:{datasetCounts.hand}
-            </span>
-          </div>
-
-          <div className="font-body text-xs text-[var(--text-secondary)] flex flex-col gap-1">
-            <p>
-              <strong className="text-[var(--text-primary)]">Mẫu mặt ({datasetCounts.face}):</strong>{' '}
-              {formatBreakdown(datasetCounts.faceByClass)}
-            </p>
-            <p>
-              <strong className="text-[var(--text-primary)]">Mẫu tay ({datasetCounts.hand}):</strong>{' '}
-              {formatBreakdown(datasetCounts.handByClass)}
-            </p>
-          </div>
-
-          <label className="flex items-center gap-2 text-xs font-body font-medium text-[var(--text-primary)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={replaceDataset}
-              onChange={(e) => setReplaceDataset(e.target.checked)}
-              className="w-4 h-4 accent-[var(--accent-primary)] cursor-pointer"
-            />
-            <span>Thay thế dataset hiện tại (bỏ chọn = gộp thêm)</span>
-          </label>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json"
-            onChange={(e) => void handleFileChange(e)}
-            className="hidden"
-          />
-
-          <PixelButton
-            variant="primary"
-            size="sm"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            NẠP DATASET JSON
-          </PixelButton>
-
-          {uploadStatus && (
-            <p
-              className={[
-                'font-body font-semibold text-xs leading-snug',
-                uploadStatus.type === 'ok'
-                  ? 'text-[var(--accent-success)]'
-                  : 'text-[var(--accent-danger)]',
-              ].join(' ')}
-            >
-              {uploadStatus.text}
-            </p>
-          )}
-        </div>
-
         {/* Footer actions */}
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] mt-auto">
+        <div
+          className={[
+            'flex items-center justify-between gap-2 pt-3 mt-auto',
+            isPixel ? 'border-t-2 border-[var(--ink)]' : 'border-t border-[var(--border-subtle)]',
+          ].join(' ')}
+        >
           <PixelButton
             variant="outline"
             size="sm"

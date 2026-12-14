@@ -24,6 +24,7 @@ interface MemeTestScreenProps {
   modelState: PoseEngineHookState;
   debugMode: boolean;
   shortcutsDisabled?: boolean;
+  onMediaActiveChange?: (active: boolean) => void;
 }
 
 type TestSourceMode = 'camera' | 'image';
@@ -103,6 +104,7 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
   modelState,
   debugMode,
   shortcutsDisabled = false,
+  onMediaActiveChange,
 }) => {
   const { theme } = useTheme();
   const isPixel = theme === 'pixel';
@@ -331,9 +333,14 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
     }
   }, [sourceMode, cameraReady, modelState.model]);
 
+  useEffect(() => {
+    onMediaActiveChange?.(sourceMode === 'camera' || isEvaluatingImage);
+  }, [sourceMode, isEvaluatingImage, onMediaActiveChange]);
+
   // Cleanup everything on unmount
   useEffect(() => {
     return () => {
+      onMediaActiveChange?.(false);
       releaseCameraAndRestore();
       if (loadedUrlRef.current) {
         URL.revokeObjectURL(loadedUrlRef.current);
@@ -341,7 +348,7 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
       }
       loadedHtmlImgRef.current = null;
     };
-  }, [releaseCameraAndRestore]);
+  }, [releaseCameraAndRestore, onMediaActiveChange]);
 
   // Run static image detection
   const runImageEvaluation = useCallback(async (imgEl: HTMLImageElement) => {
@@ -648,8 +655,9 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
             aria-label="Nguồn nhận diện Meme Test"
             className={[
               'inline-flex p-1 gap-1',
-              'rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-[var(--border-ink)]',
-              'bg-[var(--bg-canvas)]',
+              isPixel
+                ? 'rounded-[var(--radius-md)] border-2 border-[var(--ink)] bg-[var(--bg)]'
+                : 'rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-[var(--border-ink)] bg-[var(--bg-canvas)]',
             ].join(' ')}
           >
             <button
@@ -662,13 +670,13 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
                 setSourceMode('camera');
               }}
               className={[
-                'min-h-[38px] px-3 inline-flex items-center gap-1.5 font-display font-bold text-xs cursor-pointer transition-all whitespace-nowrap',
-                'rounded-[var(--radius-control)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
+                'min-h-[38px] px-3 inline-flex items-center gap-1.5 font-body font-extrabold text-xs cursor-pointer transition-all whitespace-nowrap pixel-focus focus-visible:outline-none',
+                isPixel ? 'rounded-[var(--radius-sm)]' : 'rounded-[var(--radius-control)]',
                 sourceMode === 'camera'
                   ? isPixel
-                    ? 'bg-[#E8C27A] text-[#070A15] border-2 border-[#070A15] shadow-[2px_2px_0_#070A15]'
+                    ? 'bg-[var(--gold)] text-[var(--text-on-accent)] border-2 border-[var(--ink)] shadow-[var(--shadow-hard-sm)]'
                     : 'bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white shadow-[0_4px_14px_rgba(99,102,241,0.35)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                  : 'text-[var(--muted)] hover:text-[var(--text)]',
               ].join(' ')}
             >
               <PixelCameraIcon size={15} />
@@ -685,13 +693,13 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
                 setSourceMode('image');
               }}
               className={[
-                'min-h-[38px] px-3 inline-flex items-center gap-1.5 font-display font-bold text-xs cursor-pointer transition-all whitespace-nowrap',
-                'rounded-[var(--radius-control)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
+                'min-h-[38px] px-3 inline-flex items-center gap-1.5 font-body font-extrabold text-xs cursor-pointer transition-all whitespace-nowrap pixel-focus focus-visible:outline-none',
+                isPixel ? 'rounded-[var(--radius-sm)]' : 'rounded-[var(--radius-control)]',
                 sourceMode === 'image'
                   ? isPixel
-                    ? 'bg-[#E8C27A] text-[#070A15] border-2 border-[#070A15] shadow-[2px_2px_0_#070A15]'
+                    ? 'bg-[var(--gold)] text-[var(--text-on-accent)] border-2 border-[var(--ink)] shadow-[var(--shadow-hard-sm)]'
                     : 'bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white shadow-[0_4px_14px_rgba(99,102,241,0.35)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                  : 'text-[var(--muted)] hover:text-[var(--text)]',
               ].join(' ')}
             >
               <PixelUploadIcon size={15} />
@@ -803,12 +811,11 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
               }}
               aria-pressed={modelState.settings.showSkeleton}
               className={[
-                'min-h-[32px] px-2.5 text-[11px] font-body font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0',
-                'rounded-[var(--radius-control)] border-[var(--border-width-sm)]',
-                'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
+                'min-h-[32px] px-2.5 text-xs font-body font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 pixel-focus focus-visible:outline-none',
+                'rounded-[var(--radius-sm)] border-[var(--border-width-sm)]',
                 modelState.settings.showSkeleton
-                  ? 'bg-[var(--accent-info)]/15 border-[var(--accent-info)] text-[var(--accent-info)]'
-                  : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-muted)]',
+                  ? 'bg-[var(--sky)]/15 border-[var(--sky)] text-[var(--sky)]'
+                  : 'bg-[var(--bg)] border-[var(--border-subtle)] text-[var(--muted)]',
               ].join(' ')}
             >
               Khung xương: {modelState.settings.showSkeleton ? 'Bật' : 'Tắt'}
@@ -817,7 +824,14 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
 
           {/* 4:3 Stage */}
           {sourceMode === 'camera' ? (
-            <div className="relative w-full aspect-[4/3] overflow-hidden rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-[var(--border-ink)] bg-[#0C1020]">
+            <div
+              className={[
+                'relative w-full aspect-[4/3] overflow-hidden bg-[var(--bg)]',
+                isPixel
+                  ? 'rounded-[var(--radius-md)] border-[3px] border-[var(--gold)] shadow-[var(--shadow-hard)]'
+                  : 'rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-[var(--border-ink)]',
+              ].join(' ')}
+            >
               <video
                 ref={videoRef}
                 autoPlay
@@ -833,13 +847,13 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
                 ].join(' ')}
               />
               {(!cameraReady || modelState.isLoading) && !cameraErrorText && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0C1020]/85 text-center p-4 gap-1.5">
-                  <span className="font-display font-bold text-sm text-[var(--accent-info)]">
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[var(--bg)]/90 text-center p-4 gap-1.5">
+                  <span className="font-body font-extrabold text-sm text-[var(--sky)]">
                     {modelState.isLoading
                       ? `Đang nạp AI (${modelState.loadingProgress}%)...`
                       : 'Đang bật camera...'}
                   </span>
-                  <span className="font-body text-xs text-[var(--text-secondary)]">
+                  <span className="font-body text-sm text-[var(--muted)]">
                     Hoặc bấm nút Nhập ảnh để kiểm tra ngay bằng hình có sẵn.
                   </span>
                 </div>
@@ -859,10 +873,15 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
                 if (file) void handleImportFile(file);
               }}
               className={[
-                'relative w-full aspect-[4/3] overflow-hidden rounded-[var(--radius-control)] border-[var(--border-width-sm)] flex items-center justify-center bg-[#0C1020] transition-colors',
-                isDraggingFile
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10'
-                  : 'border-[var(--border-ink)]',
+                'relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center transition-colors',
+                isPixel ? 'rounded-[var(--radius-md)]' : 'rounded-[var(--radius-control)]',
+                loadedImage
+                  ? isPixel
+                    ? 'border-[3px] border-[var(--gold)] bg-[var(--bg)] shadow-[var(--shadow-hard)]'
+                    : 'border-[var(--border-width-sm)] border-[var(--border-ink)] bg-[#0C1020]'
+                  : isDraggingFile
+                    ? 'border-2 border-dashed border-[var(--gold)] bg-[var(--gold)]/10'
+                    : 'border-2 border-dashed border-[var(--muted)] bg-[var(--bg)]',
               ].join(' ')}
             >
               {loadedImage ? (
@@ -894,23 +913,23 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
                 <button
                   type="button"
                   onClick={handleTriggerUpload}
-                  className="w-full h-full p-5 flex flex-col items-center justify-center text-center gap-2.5 cursor-pointer group focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]"
+                  className="w-full h-full p-5 flex flex-col items-center justify-center text-center gap-2.5 cursor-pointer group pixel-focus focus-visible:outline-none"
                 >
                   <div
                     className={[
-                      'w-12 h-12 flex items-center justify-center rounded-[var(--radius-control)] border-[var(--border-width-sm)] transition-transform group-hover:scale-105',
+                      'w-12 h-12 flex items-center justify-center border-[var(--border-width-sm)] transition-transform group-hover:scale-105',
                       isPixel
-                        ? 'bg-[#161B33] border-[#E8C27A] text-[#E8C27A] shadow-[3px_3px_0_#070A15]'
-                        : 'bg-[#1A2347] border-[rgba(148,163,255,0.3)] text-[#FBBF24]',
+                        ? 'rounded-[var(--radius-sm)] bg-[var(--panel)] border-[var(--gold)] text-[var(--gold)] shadow-[var(--shadow-hard-sm)]'
+                        : 'rounded-[var(--radius-control)] bg-[#1A2347] border-[rgba(148,163,255,0.3)] text-[#FBBF24]',
                     ].join(' ')}
                   >
                     <PixelUploadIcon size={22} />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <span className="font-display font-bold text-sm text-[var(--text-primary)]">
+                    <span className="font-body font-extrabold text-sm text-[var(--text)]">
                       Chọn hoặc kéo thả ảnh vào đây
                     </span>
-                    <span className="font-body text-xs text-[var(--text-secondary)]">
+                    <span className="font-body text-xs sm:text-sm text-[var(--muted)]">
                       Hỗ trợ PNG, JPG, WEBP, GIF, AVIF · Có thể dán Ctrl+V
                     </span>
                   </div>
@@ -918,8 +937,8 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
               )}
 
               {(isEvaluatingImage || (modelState.isLoading && loadedImage)) && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0C1020]/80 text-center p-4 gap-1.5">
-                  <span className="font-display font-bold text-sm text-[var(--accent-info)]">
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[var(--bg)]/85 text-center p-4 gap-1.5">
+                  <span className="font-body font-extrabold text-sm text-[var(--sky)]">
                     {modelState.isLoading
                       ? `Đang nạp mô-đun AI (${modelState.loadingProgress}%)...`
                       : 'Đang phân tích khuôn mặt & tay...'}
@@ -1055,7 +1074,7 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
         {/* Right Column: 5 Pose Breakdown Cards */}
         <div className="md:col-span-7 theme-panel p-4 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display font-bold text-sm sm:text-base text-[var(--text-primary)]">
+            <h2 className="font-body font-extrabold text-sm sm:text-base text-[var(--text-primary)]">
               5 POSE NHẬN DIỆN
             </h2>
             <span className="font-body text-xs text-[var(--text-secondary)]">
@@ -1113,12 +1132,18 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
               }
 
               const activeBorder = isMatched
-                ? 'var(--accent-success)'
+                ? 'var(--green)'
                 : cardPassed
-                  ? 'var(--accent-primary)'
+                  ? 'var(--gold)'
                   : isFocused
-                    ? 'var(--accent-info)'
+                    ? 'var(--sky)'
                     : 'var(--border-subtle)';
+              const totalSegs = 10;
+              const activeSegs = Math.round(Math.min(1, Math.max(0, totalPct / 100)) * totalSegs);
+              const thrSegIdx = Math.min(
+                totalSegs - 1,
+                Math.max(0, Math.round(modelState.settings.threshold * totalSegs) - 1)
+              );
 
               return (
                 <button
@@ -1129,13 +1154,13 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
                     setFocusedPoseId((prev) => (prev === m.poseId ? null : m.poseId));
                   }}
                   className={[
-                    'text-left p-2.5 flex flex-col gap-2 rounded-[var(--radius-control)] border-[var(--border-width-sm)] transition-all cursor-pointer',
-                    'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
+                    'text-left p-2.5 flex flex-col gap-2 border-[var(--border-width-sm)] transition-all cursor-pointer pixel-focus focus-visible:outline-none',
+                    isPixel ? 'rounded-[var(--radius-md)]' : 'rounded-[var(--radius-control)]',
                     isMatched
                       ? isPixel
-                        ? 'bg-[var(--bg-surface-alt)] shadow-[3px_3px_0_#070A15]'
+                        ? 'bg-[var(--panel-2)] shadow-[var(--shadow-hard-sm)]'
                         : 'bg-[var(--bg-surface-alt)] shadow-[0_6px_18px_rgba(52,211,153,0.18)]'
-                      : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-surface-alt)]/60',
+                      : 'bg-[var(--bg)] hover:bg-[var(--panel-2)]/60',
                   ].join(' ')}
                   style={{ borderColor: activeBorder }}
                 >
@@ -1148,28 +1173,28 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
                     />
                     <div className="flex flex-col min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-numeric text-[10px] text-[var(--accent-info)]">
+                        <span className="font-numeric text-xs text-[var(--sky)]">
                           POSE {m.poseId}
                         </span>
                         {isMatched ? (
-                          <span className="inline-flex items-center gap-1 font-numeric text-[9px] text-[var(--accent-success)]">
-                            <PixelCheckIcon size={11} />
+                          <span className="inline-flex items-center gap-1 font-body font-extrabold text-xs tracking-[0.04em] text-[var(--green)]">
+                            <PixelCheckIcon size={12} />
                             <span>KHỚP</span>
                           </span>
                         ) : isTested ? (
-                          <span className="font-numeric text-[9px] text-[var(--accent-primary)]">
+                          <span className="font-body font-extrabold text-xs tracking-[0.04em] text-[var(--gold)]">
                             ĐÃ ĐẠT
                           </span>
                         ) : (
-                          <span className="font-numeric text-[10px] font-bold text-[var(--text-primary)]">
+                          <span className="font-numeric text-xs font-bold text-[var(--text)]">
                             {totalPct}%
                           </span>
                         )}
                       </div>
-                      <span className="font-display font-bold text-xs text-[var(--text-primary)] truncate">
+                      <span className="font-body font-extrabold text-xs sm:text-sm text-[var(--text)] truncate">
                         {m.label}
                       </span>
-                      <span className="font-body text-[11px] text-[var(--text-secondary)] truncate">
+                      <span className="font-body text-xs text-[var(--muted)] truncate">
                         {m.hint}
                       </span>
                     </div>
@@ -1177,25 +1202,51 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
 
                   {/* Score progress & Face / Hand breakdown */}
                   <div className="flex flex-col gap-1">
-                    <div className="relative h-2 w-full rounded-[var(--radius-control)] bg-[var(--bg-surface)] overflow-hidden border border-[var(--border-subtle)]">
-                      <div
-                        className="h-full transition-all duration-150"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, totalPct))}%`,
-                          backgroundColor: isMatched
-                            ? 'var(--accent-success)'
-                            : cardPassed
-                              ? 'var(--accent-primary)'
-                              : 'var(--accent-info)',
-                        }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-body">
+                    {isPixel ? (
+                      <div className="relative p-0.5 bg-[var(--bg)] border-2 border-[var(--ink)] rounded-[var(--radius-xs)]">
+                        <div className="grid grid-cols-10 gap-0.5 h-2">
+                          {Array.from({ length: totalSegs }).map((_, idx) => (
+                            <div
+                              key={idx}
+                              className={[
+                                'h-full rounded-[1px] transition-colors duration-100',
+                                idx < activeSegs
+                                  ? isMatched || cardPassed
+                                    ? 'bg-[var(--green)]'
+                                    : 'bg-[var(--coral)]'
+                                  : 'bg-[var(--panel)]',
+                                idx === thrSegIdx ? 'ring-1 ring-inset ring-[var(--gold)]' : '',
+                              ].join(' ')}
+                            />
+                          ))}
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[var(--gold)] pointer-events-none"
+                          style={{ left: `${Math.round(modelState.settings.threshold * 100)}%` }}
+                        />
+                      </div>
+                    ) : (
+                      <div className="relative h-2 w-full rounded-[var(--radius-control)] bg-[var(--bg-surface)] overflow-hidden border border-[var(--border-subtle)]">
+                        <div
+                          className="h-full transition-all duration-150"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, totalPct))}%`,
+                            backgroundColor: isMatched
+                              ? 'var(--accent-success)'
+                              : cardPassed
+                                ? 'var(--accent-primary)'
+                                : 'var(--accent-info)',
+                          }}
+                        />
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 text-xs font-body">
                       <span
                         className={
                           faceOk
-                            ? 'text-[var(--accent-success)] font-bold'
-                            : 'text-[var(--text-secondary)]'
+                            ? 'text-[var(--green)] font-bold'
+                            : 'text-[var(--muted)]'
                         }
                       >
                         Mặt: {facePct}%
@@ -1203,10 +1254,10 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
                       <span
                         className={
                           handPct === null
-                            ? 'text-[var(--text-muted)]'
+                            ? 'text-[var(--lock)]'
                             : handOk
-                              ? 'text-[var(--accent-success)] font-bold'
-                              : 'text-[var(--text-secondary)]'
+                              ? 'text-[var(--green)] font-bold'
+                              : 'text-[var(--muted)]'
                         }
                       >
                         {handPct !== null ? `Tay: ${handPct}%` : 'Không cần tay'}
@@ -1218,26 +1269,31 @@ export const MemeTestScreen: React.FC<MemeTestScreenProps> = ({
             })}
 
             {/* 6th Summary Tile to keep 2-col grid balanced */}
-            <div className="p-3 rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex flex-col justify-between gap-2">
+            <div
+              className={[
+                'p-3 border-[var(--border-width-sm)] border-[var(--border-subtle)] bg-[var(--bg)] flex flex-col justify-between gap-2',
+                isPixel ? 'rounded-[var(--radius-md)]' : 'rounded-[var(--radius-control)]',
+              ].join(' ')}
+            >
               <div className="flex flex-col gap-1">
-                <span className="font-display font-bold text-xs text-[var(--accent-primary)]">
+                <span className="font-body font-extrabold text-xs text-[var(--gold)] tracking-[0.04em]">
                   CẤU HÌNH ĐANG DÙNG
                 </span>
-                <p className="font-body text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                  Chế độ: <strong className="text-[var(--text-primary)]">{MODE_LABELS[modelState.settings.mode]}</strong>
+                <p className="font-body text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
+                  Chế độ: <strong className="text-[var(--text)]">{MODE_LABELS[modelState.settings.mode]}</strong>
                   {' · '}Ngưỡng:{' '}
-                  <strong className="text-[var(--text-primary)]">
+                  <strong className="text-[var(--text)]">
                     {Math.round(modelState.settings.threshold * 100)}%
                   </strong>
                 </p>
-                <p className="font-body text-[11px] text-[var(--text-muted)] leading-relaxed">
+                <p className="font-body text-xs text-[var(--lock)] leading-relaxed">
                   {modelState.hasDataset
                     ? `Dataset KNN: ${modelState.datasetCounts.face} mẫu mặt · ${modelState.datasetCounts.hand} mẫu tay.`
                     : 'Mẹo: Nếu pose chưa khớp, hãy mở mục Nhận diện ở thanh bên để chỉnh ngưỡng hoặc nạp dataset.'}
                 </p>
               </div>
               {sourceMode === 'image' && loadedImage && (
-                <span className="font-body text-[11px] text-[var(--accent-info)] truncate">
+                <span className="font-body text-xs text-[var(--sky)] truncate">
                   Ảnh: {loadedImage.name}
                 </span>
               )}

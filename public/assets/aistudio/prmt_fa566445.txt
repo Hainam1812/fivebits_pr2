@@ -1,0 +1,108 @@
+# NHIỆM VỤ: Đồng bộ toàn bộ giao diện web game "Meme Mimic" sang phong cách "Midnight & Champagne – Soft Pixel"
+
+## 0. Nguyên tắc tối thượng (ĐỌC TRƯỚC KHI LÀM)
+Web này là bộ game nhận diện bằng camera (MediaPipe AI): Mimic Challenge (bắt chước biểu cảm/động tác trong 30s), Meme Bird, Meme Beat, Meme Test, và mục "Nhận diện" (cài đặt & dataset). Giao diện hiện tại đã có một phần phong cách pixel (khung vàng champagne, bóng đổ cứng, font pixel, đồ vật pixel ở rìa). Nhiệm vụ là RÀ SOÁT và ĐỒNG BỘ 100% theo hệ thống thiết kế ở các mục bên dưới, ở MỌI màn hình và trạng thái. Đây là task THUẦN VỀ GIAO DIỆN (CSS/theme/style).
+KHÔNG được thay đổi:
+- Logic game và AI: vòng lặp game, chấm điểm, tính độ giống (ngưỡng 70%, chuỗi khung hình ổn định), bộ đếm giờ 30s, kỷ lục "nhanh nhất", số màn đã chinh phục, tải model MediaPipe từ CDN, quyền camera, xử lý dataset/cài đặt, lưu/đọc dữ liệu, âm thanh, routing, state, store, API.
+- Việc xử lý video/canvas: kích thước, tỉ lệ khung hình, lật gương (mirror), vẽ landmark/overlay trong canvas, độ phân giải, FPS, tốc độ vẽ lại. KHÔNG áp `filter`, `blur`, `backdrop-filter`, `mix-blend-mode`, `box-shadow` mờ hay transform lên phần tử `<video>`/`<canvas>`; chỉ được trang trí KHUNG BAO NGOÀI chúng.
+- Mọi hình ảnh/asset hiện có (sprite nhân vật/game, icon pixel của từng chế độ, meme, ảnh dataset, âm thanh). Không thay, thêm, xoá, resize, đổi filter. Giữ `image-rendering: pixelated` ở nơi đang dùng.
+- Cấu trúc trang, thứ tự và nội dung các khối, text hiển thị (kể cả "PRESS START", "START", "ĐÃ CHINH PHỤC", "KỶ LỤC NHANH NHẤT"), tên class/id/data-attribute mà JS hoặc test đang dùng. Không đổi bố cục (lưới, kích thước ô, khoảng cách, vị trí) trừ khi mục dưới nói rõ.
+Ngoại lệ được phép (chỉ THÊM): class/attribute phụ phục vụ style, token/biến CSS, và lớp trang trí độc lập (mục 7). Nếu không chắc một thay đổi có ảnh hưởng game/camera/AI → KHÔNG làm, ghi vào "Cần xác nhận".
+
+## 1. Quy trình bắt buộc
+1. KHẢO SÁT trước, chưa sửa: hệ thống style (Tailwind/CSS variables/SCSS/styled-components), layout gốc (sidebar "CHẾ ĐỘ CHƠI" + vùng game), font đang nạp, mọi giá trị hard-code màu/bo góc/bóng/font, các màn hình và trạng thái (menu từng game, đang chơi, đếm ngược, kết quả thắng/thua, xin quyền camera, lỗi camera/model, đang tải model, mục Nhận diện: cài đặt/dataset).
+2. Lập BẢNG CHÊNH LỆCH giữa giao diện hiện tại và hệ thống thiết kế dưới đây, rồi báo cáo ngắn kế hoạch (file nào sửa, vì sao). Ưu tiên sửa ở lớp TOKEN và component dùng chung, KHÔNG vá rải rác.
+3. Thực hiện theo thứ tự (mỗi bước một commit): token → font → nền & shell → khung/card/nút → thành phần game (HUD, khung camera, thanh độ giống, kết quả) → mục Nhận diện (form/dataset) → trang trí & tương tác → rà soát toàn bộ.
+4. Chạy lint/typecheck/build/test; không làm hỏng test nào đang pass.
+
+## 2. Design tokens (khai báo một lần ở :root/theme, map về token sẵn có nếu đã có)
+```css
+:root{
+  /* Nền & khung */
+  --bg:#0C1020;  --bg-sidebar:#0A0E1B;  --panel:#161B33;  --panel-2:#1F2650;
+  --ink:#070A15; --text:#F3EFE6;  --muted:#9AA0BD;  --lock:#8E93AD;
+  /* Màu vai trò */
+  --gold:#E8C27A;  --gold-deep:#8F6F2C;   /* CTA chính, viền hero, điểm số, giá trị nổi bật */
+  --green:#34D3A0;                        /* thành công, thanh tiến độ, "PRESS START" */
+  --sky:#62B6F7;                          /* thông tin, nhãn kỹ thuật (MEDIAPIPE AI...) */
+  --violet:#A99BFF;  --coral:#FF8C6B;  --rose:#FF6B81;   /* đặc biệt / cảnh báo / thua */
+  /* Hình khối */
+  --radius-xs:4px; --radius-sm:6px; --radius-md:8px; --radius-lg:10px;
+  --shadow-hard:4px 6px 0 0 rgba(0,0,0,.35);
+}
+```
+Không để màu/bo góc/bóng hard-code trong component; thay toàn bộ giá trị lệch hệ thống (grep hex, `rgba(`, `border-radius`, `box-shadow`, `blur`).
+
+## 3. Font (3 lớp)
+- `--font-display` "Pixelify Sans": tiêu đề màn hình, tên chế độ chơi (Mimic Challenge, Meme Bird...), nhãn nút, nhãn tab, nhãn mô tả ngắn dưới tên chế độ.
+- `--font-num` "Press Start 2P": CHỈ số và chữ Latin ngắn: điểm, `70%`, `5/5`, `0.7s`, đồng hồ đếm ngược, "PRESS START", "START", "MEDIAPIPE AI · 30S CHALLENGE", tiêu đề logo "MEME MIMIC".
+- `--font-body` "Nunito" (fallback "Be Vietnam Pro", system-ui): đoạn mô tả, hướng dẫn, thông báo lỗi, form, nội dung dài.
+Quy tắc:
+- Tiếng Việt có dấu: kiểm tra THỰC TẾ mọi chuỗi. Font pixel nào vỡ/mất dấu hoặc lẫn font lạ thì chuyển chuỗi đó sang `--font-display` (đã xác nhận có dấu) hoặc `--font-body` weight 800. Press Start 2P KHÔNG dùng cho chuỗi có dấu tiếng Việt.
+- SỬA LỖI HIỂN THỊ: nhãn nhỏ như "CHẾ ĐỘ CHƠI" đang đọc thành "OHẾ ĐỘ OHƠI" (font quá nhỏ). Nhãn pixel ≥ 12px, `letter-spacing` .04–.08em, dùng font có dấu rõ; thân bài ≥ 14px. Không in đoạn dài bằng font pixel.
+- Tiêu đề lớn "MEME MIMIC": giữ kiểu chữ pixel đậm có bóng chữ champagne hiện tại nhưng dùng token (màu `--text`, bóng cứng `--gold`/`--gold-deep`), không glow mờ.
+- Tải font `display=swap`, chỉ weight cần; không gây layout shift lớn.
+
+## 4. Nền & shell
+- Nền trang `--bg` + họa tiết chấm pixel rất nhẹ (`radial-gradient` 1px, opacity 25–30%, `24px 24px`). Xoá gradient/vầng sáng/blur nếu có.
+- Sidebar "CHẾ ĐỘ CHƠI": nền `--panel`, khung `.pixel-frame` (viền cứng 3px `--ink`, bo `--radius-lg`, bóng cứng), tiêu đề nhóm `--muted`. Mục thường: trong suốt, hover nền `--panel-2`. Mục ĐANG CHỌN: nền `--gold`, chữ `--ink`, viền 3px `--ink`, bóng cứng (như hiện tại). Icon pixel của từng chế độ giữ nguyên. Đường ngăn trước mục "Nhận diện" là viền cứng 2px `--ink`.
+- Header/thanh trên (nếu có): nền `--bg-sidebar`, viền dưới cứng 2–3px `--ink`.
+
+## 5. Khung, nút, thành phần chung ("Soft Pixel")
+```css
+.pixel-frame{
+  --frame-color: var(--ink);
+  background: var(--panel);
+  border: 3px solid var(--frame-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-hard);       /* cứng, KHÔNG blur */
+}
+```
+- Thành phần nhỏ (badge, input, tab, nút icon): viền 2px, bóng `2px 3px 0 rgba(0,0,0,.35)`. Không bo > 12px (trừ avatar tròn sẵn có). Xoá mọi glow/blur/`backdrop-filter` trên card.
+- Card mô tả game ("MEME MIMIC", mô tả luật chơi): `--frame-color` = `--gold`, giữ đúng vị trí/kích thước hiện tại.
+- Nút chính (START, Bắt đầu, Chơi lại, Tiếp tục...): nền `--gold`, chữ `--ink`, viền 3px `--ink`, bo `--radius-md`, bóng cứng `0 4px 0 0 var(--gold-deep)`; `:active` → `translateY(4px)` và bỏ bóng; `:focus-visible` outline 3px `--sky` offset 2px.
+- Nút phụ (Thoát, Hủy, Xem hướng dẫn...): nền trong suốt, viền 2–3px `--muted`, chữ `--text`; hover nền `--panel-2`; `white-space:nowrap` với nhãn ngắn.
+- Disabled/đang tải/đang chờ camera: nền `--panel-2`, chữ `--muted`, không bóng, `cursor:not-allowed` (giữ nguyên logic).
+- Dòng thống kê ("ĐÃ CHINH PHỤC 5/5 · KỶ LỤC NHANH NHẤT 0.7s"): nhãn `--muted`, giá trị `--gold` font số, icon cúp giữ nguyên.
+- Chú thích quyền riêng tư ("Mọi xử lý chạy trên trình duyệt..."): font body, `--muted`, bo thẻ nếu đang có khung thì dùng `.pixel-frame` nhỏ viền 2px.
+- Hover card/nút: nhích lên 2px (`transform`, transition ≤ 150ms hoặc `steps(2)`), không đổi kích thước.
+
+## 6. Thành phần riêng của game (chỉ đổi PHẦN BAO NGOÀI)
+- Khung camera/video: wrapper `.pixel-frame` với viền 3px `--gold` (hoặc `--ink` + viền trong 2px `--gold`), bo `--radius-md`, bóng cứng. Giữ nguyên kích thước, tỉ lệ, mirror, vị trí overlay. Chỉ trang trí wrapper, KHÔNG chạm `<video>/<canvas>` (xem mục 0).
+- HUD (điểm, đồng hồ 30s, độ giống %, combo, mạng): ô khung nhỏ nền `--ink`, chữ `--gold`/`--text` font số; cảnh báo sắp hết giờ đổi màu `--coral` (chỉ đổi màu, không đổi logic).
+- Thanh độ giống: dạng CHIA Ô (segmented) thuần hiển thị, vạch ngưỡng 70% đánh dấu bằng ô viền `--gold`; fill `--green` khi ≥ ngưỡng, `--coral` khi dưới ngưỡng. Giữ nguyên giá trị/props/logic; chỉ đổi cách vẽ (mask/`repeating-linear-gradient` hoặc render N ô từ cùng giá trị).
+- Đếm ngược "3-2-1" và chữ nổi trong game: font số, màu `--gold`, bóng chữ cứng; không glow mờ.
+- Màn kết quả (thắng/thua, kỷ lục mới): khung `.pixel-frame`; thắng viền `--green`/`--gold`, thua viền `--coral`; số liệu font số `--gold`; nút "Chơi lại" kiểu nút chính. Huy hiệu "KỶ LỤC MỚI" nền `--gold` chữ `--ink`.
+- Các trạng thái hệ thống: đang tải model (thanh tiến độ chia ô), xin quyền camera, lỗi camera/model/CDN, mất kết nối: hộp khung pixel với màu theo mức (thông tin `--sky`, cảnh báo `--gold`, lỗi `--coral`/`--rose`), chữ body rõ ràng; giữ nguyên nội dung và nút hành động hiện có.
+- Mục "Nhận diện" (Cài đặt & Dataset): input/select/slider/toggle/upload: nền `--panel`, viền 2px `--ink`, bo `--radius-sm`, focus viền `--gold` + `box-shadow:0 0 0 2px var(--gold-deep)`; vùng kéo-thả file viền nét đứt 2px `--muted`; bảng/danh sách dataset: hàng nền `--panel`/`--panel-2` xen kẽ, đường kẻ 2px `--ink`; thanh tiến độ upload/train chia ô. Không đổi form logic, validation, thứ tự trường.
+- Meme Bird / Meme Beat / Meme Test: chỉ đổi khung và HUD bao quanh vùng chơi, màu/nhãn nút, màn tạm dừng/kết thúc theo các quy tắc trên. KHÔNG sửa nghệ thuật, sprite, nền và va chạm bên trong canvas game.
+
+## 7. Nền trang trí & tương tác (nếu đã có thì chuẩn hóa, chưa có thì thêm; luôn độc lập, gỡ ra không ảnh hưởng gì)
+- Lớp cảnh nền cố định: trăng lưỡi liềm, đồi pixel bậc thang, vài cây, cột đèn, đom đóm/sao (SVG pixel `shape-rendering:crispEdges`, animation CSS `steps()`).
+- Vật nền ngẫu nhiên (sách, bút chì, cốc, bóng đèn, mũ tốt nghiệp, bàn phím, micro, tai nghe, laptop...): rải phía SAU các khung, chỉ lộ ra ở khe hở và hai bên lề; mờ 50–80%; không đè chữ; `pointer-events:none` (riêng từng vật có thể bấm để nhảy + hiện câu thoại vui, chỉ là hiệu ứng, không đổi state/điểm).
+- Hiệu ứng nhấn: bắn hạt pixel khi nhấn (`pointerdown` passive, KHÔNG `preventDefault`/`stopPropagation`), nút/card "lún" 3–4px khi `:active`.
+- QUY TẮC AN TOÀN VỚI CAMERA/AI: TẮT hoàn toàn (không mount, không animation, không listener) lớp trang trí và hạt nhấn ở các màn hình đang dùng camera hoặc canvas game (đang chơi, đếm ngược, màn Nhận diện đang chạy model), để không ảnh hưởng FPS/độ trễ. Chỉ bật ở các màn menu/kết quả. Việc bật/tắt chỉ ĐỌC trạng thái hiện có (route/chế độ), tuyệt đối không ghi vào state game.
+- Chỉ animate `transform`/`opacity`; không canvas riêng, không vòng `requestAnimationFrame`; tạm dừng khi tab ẩn; tắt hoàn toàn khi `prefers-reduced-motion: reduce`. Mobile ≤ 700px giảm hoặc ẩn bớt. Có tuỳ chọn bật/tắt trang trí nếu dự án đã có nơi cài đặt phù hợp (không bắt buộc thêm nút mới).
+
+## 8. Truy cập & responsive
+Tương phản chữ đạt WCAG AA (≥ 4.5:1 chữ nhỏ); màu không phải cách duy nhất truyền thông tin (giữ nhãn chữ); `:focus-visible` rõ cho mọi nút/mục sidebar/input; điều hướng bàn phím như trước. Kiểm tra 360/768/1280px: không cuộn ngang, sidebar co lại/ẩn đúng hành vi cũ, khung camera giữ tỉ lệ.
+
+## 9. Việc KHÔNG làm
+- Không thêm/đổi/xoá hình ảnh, icon, sprite, âm thanh, model, dataset.
+- Không thêm thư viện lớn (chỉ khai báo Google Fonts nếu thiếu); không sửa backend/CDN/cấu hình build ngoài việc nạp font.
+- Không refactor logic, không đổi tên component/props/route/store key, không đổi text, không đổi luật chơi/ngưỡng/thời gian.
+- Không "tiện tay" sửa lỗi hoặc tối ưu khác (chỉ ghi vào báo cáo).
+
+## 10. Checklist nghiệm thu (báo cáo từng dòng)
+- [ ] Mọi màn hình/trạng thái (menu từng game, đang chơi, kết quả, xin quyền camera, lỗi, tải model, Nhận diện) đã đồng bộ hệ thống thiết kế; không còn màu/bo góc/bóng/font hard-code lệch (kèm kết quả grep).
+- [ ] Logic game/AI không đổi: điểm, đồng hồ, ngưỡng 70%, kỷ lục, số màn chinh phục, tải model, camera, dataset hoạt động y như trước (chơi thử từng chế độ, so sánh trước/sau).
+- [ ] `<video>/<canvas>` không bị chạm: không filter/blur/shadow mờ, tỉ lệ + mirror + độ phân giải giữ nguyên; FPS và độ trễ không tệ đi (so devtools Performance trước/sau).
+- [ ] Trang trí và hạt nhấn TẮT hẳn ở màn đang dùng camera/canvas; chỉ bật ở menu/kết quả; không rò listener/timer sau khi tắt.
+- [ ] Tiếng Việt có dấu đúng ở mọi font; nhãn "CHẾ ĐỘ CHƠI" và các nhãn nhỏ đọc rõ (≥ 12px).
+- [ ] Không có request mạng phát sinh mới vì thay đổi giao diện; không lỗi console mới.
+- [ ] `git diff --stat` không có file ảnh/âm thanh/model/dataset; không đổi logic/store/API.
+- [ ] Tương phản AA, focus-visible, reduced-motion; không cuộn ngang ở 360/768/1280px.
+- [ ] Build, lint, typecheck, test đều pass.
+
+## 11. Báo cáo cuối
+(1) Bảng chênh lệch tìm thấy và đã sửa (file + lý do), (2) ảnh chụp trước/sau của: menu Mimic Challenge, màn đang chơi, màn kết quả, Meme Bird/Beat/Test, Nhận diện, (3) mục "Cần xác nhận" (nếu có thay đổi không chắc ảnh hưởng game/camera), (4) lỗi khác phát hiện nhưng KHÔNG tự sửa.

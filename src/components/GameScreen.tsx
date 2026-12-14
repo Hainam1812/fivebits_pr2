@@ -25,9 +25,9 @@ import { ResultOverlay } from './ResultOverlay';
 import { useTheme } from './ThemeProvider';
 
 const DIFFICULTY_PILL_CLASSES: Record<MemeDifficulty, string> = {
-  Easy: 'bg-[#34D3A0]/15 text-[#34D3A0] border-[#34D3A0]/50',
-  Normal: 'bg-[#62B6F7]/15 text-[#62B6F7] border-[#62B6F7]/50',
-  Hard: 'bg-[#FF4D4D]/15 text-[#FF4D4D] border-[#FF4D4D]/50',
+  Easy: 'bg-[var(--green)]/15 text-[var(--green)] border-[var(--green)]/60',
+  Normal: 'bg-[var(--sky)]/15 text-[var(--sky)] border-[var(--sky)]/60',
+  Hard: 'bg-[var(--rose)]/15 text-[var(--rose)] border-[var(--rose)]/60',
 };
 
 const HUD_THROTTLE_MS = 84; // <= 12Hz
@@ -456,7 +456,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       {/* Model Loading Screen */}
       {modelState.isLoading && (
         <div className="theme-panel p-6 sm:p-10 max-w-xl mx-auto my-8 text-center flex flex-col items-center gap-5">
-          <p className="font-display font-bold text-lg sm:text-xl text-[var(--accent-primary)]">
+          <p className="font-body font-extrabold text-lg sm:text-xl text-[var(--accent-primary)]">
             {modelState.loadingStatus}
           </p>
           <p className="font-body font-medium text-sm sm:text-base text-[var(--text-secondary)]">
@@ -477,7 +477,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           <div className="flex items-start gap-3">
             <PixelWarningIcon size={24} className="mt-0.5" />
             <div>
-              <p className="font-display font-bold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
+              <p className="font-body font-extrabold text-sm sm:text-base text-[var(--accent-warn)] mb-1">
                 KHÔNG TẢI ĐƯỢC MEDIAPIPE
               </p>
               <p className="font-body font-medium text-sm sm:text-base text-[var(--text-primary)] leading-snug">
@@ -548,7 +548,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 </span>
                 <span
                   className={[
-                    'theme-pill font-display font-bold text-[11px] uppercase tracking-[0.06em] px-2 py-0.5 border',
+                    'theme-pill font-display font-bold text-xs uppercase tracking-[0.06em] px-2 py-0.5 border',
                     DIFFICULTY_PILL_CLASSES[difficulty],
                   ].join(' ')}
                 >
@@ -556,15 +556,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 </span>
               </div>
 
-              <span className="font-display font-bold text-xs sm:text-sm text-[var(--accent-success)]">
+              <span className="font-body font-extrabold text-xs sm:text-sm text-[var(--accent-success)]">
                 ĐẠT KHI ≥{' '}
-                <span className="font-numeric text-[11px] sm:text-xs">
+                <span className="font-numeric text-xs">
                   {Math.round(activeThreshold * 100)}%
                 </span>
               </span>
             </div>
 
-            <div className="w-full aspect-square max-w-[300px] mx-auto bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-card)-4px)] p-4 flex items-center justify-center">
+            <div className="w-full aspect-square max-w-[300px] mx-auto bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-4 flex items-center justify-center">
               <img
                 src={meme.image}
                 alt={meme.label}
@@ -573,7 +573,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </div>
 
             <div className="text-center">
-              <h2 className="font-display font-bold text-lg sm:text-2xl text-[var(--accent-primary)] mb-1">
+              <h2 className="font-body font-extrabold text-lg sm:text-2xl text-[var(--accent-primary)] mb-1">
                 {meme.label}
               </h2>
               <p className="font-body font-medium text-sm sm:text-base text-[var(--text-secondary)] leading-snug">
@@ -583,9 +583,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
             {/* Consecutive Hold Frames Indicator (theo C.HOLD) */}
             <div className="theme-subpanel p-3 flex items-center justify-between gap-3">
-              <span className="font-display font-bold text-xs sm:text-sm text-[var(--text-secondary)]">
+              <span className="font-body font-extrabold text-xs sm:text-sm text-[var(--text-secondary)]">
                 GIỮ ỔN ĐỊNH (
-                <span className="font-numeric text-[10px] sm:text-xs text-[var(--text-primary)]">
+                <span className="font-numeric text-xs text-[var(--text-primary)]">
                   {hud.streak}/{holdCountTotal}
                 </span>
                 )
@@ -599,7 +599,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       className={[
                         'w-5 h-5 transition-colors duration-100',
                         theme === 'pixel'
-                          ? 'rounded-[4px] border-2 border-[#070A15]'
+                          ? 'rounded-[var(--radius-xs)] border-2 border-[var(--ink)]'
                           : 'rounded-full border',
                         lit
                           ? 'bg-[var(--accent-success)] border-[var(--accent-success)]'
@@ -619,7 +619,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <div className="flex flex-col">
                 <span
                   className={[
-                    'font-display font-bold text-xs sm:text-sm text-[var(--text-secondary)]',
+                    'font-body font-extrabold text-xs sm:text-sm text-[var(--text-secondary)]',
                     theme === 'navy' ? 'uppercase tracking-[0.07em]' : '',
                   ].join(' ')}
                 >
@@ -638,28 +638,45 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
               <div
                 className={[
-                  'font-numeric text-xl sm:text-3xl px-4 py-2.5 theme-subpanel',
+                  'font-numeric text-xl sm:text-3xl px-4 py-2.5',
+                  theme === 'pixel'
+                    ? 'bg-[var(--scrim)] border-2 border-[var(--ink)] rounded-[var(--radius-sm)] shadow-[var(--shadow-hard-sm)]'
+                    : 'theme-subpanel',
                   isCriticalWarn
-                    ? 'text-[var(--accent-danger)] animate-timer-shake'
+                    ? 'text-[var(--coral)] animate-timer-shake'
                     : isLowWarn
-                      ? 'text-[var(--accent-primary)]'
-                      : 'text-[var(--text-primary)]',
+                      ? 'text-[var(--coral)]'
+                      : 'text-[var(--gold)]',
                 ].join(' ')}
               >
                 {formatTimer(remainingSeconds)}
               </div>
             </div>
 
-            {/* 3D Tilted Camera Frame */}
+            {/* Camera Frame Wrapper (flat pixel-frame in Pixel mode; 3D tilt in Navy mode) */}
             <div
-              onMouseMove={handleCameraTilt}
-              onMouseLeave={resetCameraTilt}
-              style={{
-                transform: `perspective(900px) rotateX(${cameraTilt.rx}deg) rotateY(${cameraTilt.ry}deg)`,
-              }}
-              className="theme-panel p-3 sm:p-4 transition-transform duration-150"
+              onMouseMove={theme === 'pixel' ? undefined : handleCameraTilt}
+              onMouseLeave={theme === 'pixel' ? undefined : resetCameraTilt}
+              style={
+                theme === 'pixel'
+                  ? ({ '--frame-color': 'var(--gold)' } as React.CSSProperties)
+                  : {
+                      transform: `perspective(900px) rotateX(${cameraTilt.rx}deg) rotateY(${cameraTilt.ry}deg)`,
+                    }
+              }
+              className={[
+                'theme-panel p-3 sm:p-4',
+                theme === 'pixel'
+                  ? '!rounded-[var(--radius-md)]'
+                  : 'transition-transform duration-150',
+              ].join(' ')}
             >
-              <div className="relative w-full aspect-[4/3] max-h-[380px] mx-auto bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] rounded-[calc(var(--radius-panel)-8px)] overflow-hidden flex items-center justify-center">
+              <div
+                className={[
+                  'relative w-full aspect-[4/3] max-h-[380px] mx-auto bg-[var(--bg-canvas)] border-[var(--border-width-sm)] border-[var(--border-subtle)] overflow-hidden flex items-center justify-center',
+                  theme === 'pixel' ? 'rounded-[var(--radius-sm)]' : 'rounded-[calc(var(--radius-panel)-8px)]',
+                ].join(' ')}
+              >
                 {/* Shared Video Feed (mirrored by CSS) */}
                 <video
                   ref={videoRef}
@@ -682,7 +699,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 {!cameraReady && !cameraError && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-3 bg-[var(--bg-canvas)]">
                     <PixelCameraIcon size={44} />
-                    <p className="font-display font-bold text-base text-[var(--accent-info)]">
+                    <p className="font-body font-extrabold text-base text-[var(--accent-info)]">
                       ĐANG BẬT CAMERA...
                     </p>
                     <p className="font-body font-medium text-sm sm:text-base text-[var(--text-secondary)] max-w-xs">
@@ -695,7 +712,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 {cameraError && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-4 bg-[var(--bg-surface)]">
                     <PixelWarningIcon size={44} />
-                    <p className="font-display font-bold text-base sm:text-lg text-[var(--accent-danger)]">
+                    <p className="font-body font-extrabold text-base sm:text-lg text-[var(--accent-danger)]">
                       {cameraError === 'PERMISSION_DENIED'
                         ? 'TỪ CHỐI QUYỀN CAMERA'
                         : cameraError === 'NO_CAMERA'
@@ -713,16 +730,16 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
                 {/* 3 - 2 - 1 - GO! Preparation Overlay */}
                 {prepStep && !cameraError && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-[#070A15]/60 pointer-events-none">
+                  <div className="absolute inset-0 flex items-center justify-center bg-[var(--scrim)]/60 pointer-events-none">
                     <span
                       key={prepStep}
                       className={[
                         theme === 'pixel'
-                          ? 'font-numeric text-5xl sm:text-6xl animate-pixel-pop drop-shadow-[4px_5px_0_#070A15]'
+                          ? 'font-numeric text-5xl sm:text-6xl animate-pixel-pop drop-shadow-[4px_5px_0_var(--ink)]'
                           : 'font-display font-extrabold text-6xl sm:text-8xl animate-soft-zoom drop-shadow-[0_6px_24px_rgba(0,0,0,0.6)]',
                         prepStep === 'GO!'
-                          ? 'text-[var(--accent-success)]'
-                          : 'text-[var(--accent-primary)]',
+                          ? 'text-[var(--green)]'
+                          : 'text-[var(--gold)]',
                       ].join(' ')}
                     >
                       {prepStep}
@@ -742,6 +759,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   const faceRatio = Math.max(0, Math.min(1, hud.face));
                   const facePct = Math.round(faceRatio * 100);
                   const faceThrPct = Math.round(Math.max(0, Math.min(100, hud.faceThr * 100)));
+                  const totalSegs = 10;
+                  const faceActiveSegs = Math.round(faceRatio * totalSegs);
+                  const faceThrIdx = Math.min(
+                    totalSegs - 1,
+                    Math.max(0, Math.round((faceThrPct / 100) * totalSegs) - 1)
+                  );
                   return (
                     <div
                       className={[
@@ -755,44 +778,67 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         </span>
                         <span
                           className={[
-                            'font-numeric text-[11px]',
+                            'font-numeric text-xs',
                             hud.faceOk
-                              ? 'text-[var(--accent-success)]'
-                              : 'text-[var(--accent-info)]',
+                              ? 'text-[var(--green)]'
+                              : 'text-[var(--coral)]',
                           ].join(' ')}
                         >
                           {facePct}% / {faceThrPct}%
                         </span>
                       </div>
-                      <div
-                        className={[
-                          'relative h-2.5 w-full overflow-visible',
-                          theme === 'pixel'
-                            ? 'bg-[#0C1020] border-2 border-[#070A15] rounded-[4px]'
-                            : 'bg-[#0B1126] border border-[rgba(148,163,255,0.22)] rounded-full',
-                        ].join(' ')}
-                      >
-                        <div className="w-full h-full overflow-hidden rounded-[inherit]">
+                      {theme === 'pixel' ? (
+                        <div className="relative p-0.5 bg-[var(--bg)] border-2 border-[var(--ink)] rounded-[var(--radius-xs)]">
+                          <div className="grid grid-cols-10 gap-0.5 h-2.5">
+                            {Array.from({ length: totalSegs }).map((_, idx) => {
+                              const active = idx < faceActiveSegs;
+                              const isThrCell = idx === faceThrIdx;
+                              return (
+                                <div
+                                  key={idx}
+                                  className={[
+                                    'h-full rounded-[1px] transition-colors duration-100',
+                                    !active
+                                      ? 'bg-[var(--panel)]'
+                                      : hud.faceOk
+                                        ? 'bg-[var(--green)]'
+                                        : 'bg-[var(--coral)]',
+                                    isThrCell ? 'ring-1 ring-inset ring-[var(--gold)]' : '',
+                                  ].join(' ')}
+                                />
+                              );
+                            })}
+                          </div>
                           <div
-                            className="w-full h-full origin-left transition-transform duration-100"
-                            style={{
-                              transform: `scaleX(${faceRatio})`,
-                              backgroundColor: hud.faceOk
-                                ? '#34D3A0'
-                                : facePct >= faceThrPct * 0.65
-                                  ? '#E8C27A'
-                                  : '#62B6F7',
-                            }}
+                            aria-hidden="true"
+                            className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[var(--gold)] pointer-events-none"
+                            style={{ left: `${faceThrPct}%` }}
                           />
                         </div>
-                        <div
-                          aria-hidden="true"
-                          className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[#E8C27A] pointer-events-none"
-                          style={{ left: `${faceThrPct}%` }}
-                        />
-                      </div>
+                      ) : (
+                        <div className="relative h-2.5 w-full overflow-visible bg-[#0B1126] border border-[rgba(148,163,255,0.22)] rounded-full">
+                          <div className="w-full h-full overflow-hidden rounded-[inherit]">
+                            <div
+                              className="w-full h-full origin-left transition-transform duration-100"
+                              style={{
+                                transform: `scaleX(${faceRatio})`,
+                                backgroundColor: hud.faceOk
+                                  ? 'var(--green)'
+                                  : facePct >= faceThrPct * 0.65
+                                    ? 'var(--gold)'
+                                    : 'var(--sky)',
+                              }}
+                            />
+                          </div>
+                          <div
+                            aria-hidden="true"
+                            className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[var(--gold)] pointer-events-none"
+                            style={{ left: `${faceThrPct}%` }}
+                          />
+                        </div>
+                      )}
                       {!hud.needsHand && (
-                        <span className="font-body font-semibold text-xs text-[var(--accent-info)]">
+                        <span className="font-body font-semibold text-xs text-[var(--sky)]">
                           Chỉ cần biểu cảm
                         </span>
                       )}
@@ -804,6 +850,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   const handRatio = Math.max(0, Math.min(1, hud.hand ?? 0));
                   const handPct = Math.round(handRatio * 100);
                   const handThrPct = Math.round(Math.max(0, Math.min(100, hud.handThr * 100)));
+                  const totalSegs = 10;
+                  const handActiveSegs = Math.round(handRatio * totalSegs);
+                  const handThrIdx = Math.min(
+                    totalSegs - 1,
+                    Math.max(0, Math.round((handThrPct / 100) * totalSegs) - 1)
+                  );
                   return (
                     <div className="theme-subpanel p-2.5 flex flex-col gap-1.5">
                       <div className="flex items-center justify-between text-xs">
@@ -812,42 +864,65 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         </span>
                         <span
                           className={[
-                            'font-numeric text-[11px]',
+                            'font-numeric text-xs',
                             hud.handOk
-                              ? 'text-[var(--accent-success)]'
-                              : 'text-[var(--accent-info)]',
+                              ? 'text-[var(--green)]'
+                              : 'text-[var(--coral)]',
                           ].join(' ')}
                         >
                           {handPct}% / {handThrPct}%
                         </span>
                       </div>
-                      <div
-                        className={[
-                          'relative h-2.5 w-full overflow-visible',
-                          theme === 'pixel'
-                            ? 'bg-[#0C1020] border-2 border-[#070A15] rounded-[4px]'
-                            : 'bg-[#0B1126] border border-[rgba(148,163,255,0.22)] rounded-full',
-                        ].join(' ')}
-                      >
-                        <div className="w-full h-full overflow-hidden rounded-[inherit]">
+                      {theme === 'pixel' ? (
+                        <div className="relative p-0.5 bg-[var(--bg)] border-2 border-[var(--ink)] rounded-[var(--radius-xs)]">
+                          <div className="grid grid-cols-10 gap-0.5 h-2.5">
+                            {Array.from({ length: totalSegs }).map((_, idx) => {
+                              const active = idx < handActiveSegs;
+                              const isThrCell = idx === handThrIdx;
+                              return (
+                                <div
+                                  key={idx}
+                                  className={[
+                                    'h-full rounded-[1px] transition-colors duration-100',
+                                    !active
+                                      ? 'bg-[var(--panel)]'
+                                      : hud.handOk
+                                        ? 'bg-[var(--green)]'
+                                        : 'bg-[var(--coral)]',
+                                    isThrCell ? 'ring-1 ring-inset ring-[var(--gold)]' : '',
+                                  ].join(' ')}
+                                />
+                              );
+                            })}
+                          </div>
                           <div
-                            className="w-full h-full origin-left transition-transform duration-100"
-                            style={{
-                              transform: `scaleX(${handRatio})`,
-                              backgroundColor: hud.handOk
-                                ? '#34D3A0'
-                                : handPct >= handThrPct * 0.65
-                                  ? '#E8C27A'
-                                  : '#62B6F7',
-                            }}
+                            aria-hidden="true"
+                            className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[var(--gold)] pointer-events-none"
+                            style={{ left: `${handThrPct}%` }}
                           />
                         </div>
-                        <div
-                          aria-hidden="true"
-                          className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[#E8C27A] pointer-events-none"
-                          style={{ left: `${handThrPct}%` }}
-                        />
-                      </div>
+                      ) : (
+                        <div className="relative h-2.5 w-full overflow-visible bg-[#0B1126] border border-[rgba(148,163,255,0.22)] rounded-full">
+                          <div className="w-full h-full overflow-hidden rounded-[inherit]">
+                            <div
+                              className="w-full h-full origin-left transition-transform duration-100"
+                              style={{
+                                transform: `scaleX(${handRatio})`,
+                                backgroundColor: hud.handOk
+                                  ? 'var(--green)'
+                                  : handPct >= handThrPct * 0.65
+                                    ? 'var(--gold)'
+                                    : 'var(--sky)',
+                              }}
+                            />
+                          </div>
+                          <div
+                            aria-hidden="true"
+                            className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[var(--gold)] pointer-events-none"
+                            style={{ left: `${handThrPct}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
                   );
                 })()}

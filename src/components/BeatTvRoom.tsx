@@ -107,7 +107,7 @@ const CssTvRoomBackdrop: React.FC<CssTvRoomBackdropProps> = ({ endingState }) =>
           >
             {endingState === 'win' ? 'CHAMPION!' : 'NO SIGNAL'}
           </span>
-          <span className="font-body text-xs text-white/75">
+          <span className="font-body text-xs text-[var(--text-secondary)]">
             {endingState === 'win' ? 'CHIẾN THẮNG RỰC RỠ' : 'TÍN HIỆU MẤT KẾT NỐI'}
           </span>
         </div>
@@ -242,16 +242,15 @@ export const BeatTvRoom: React.FC<BeatTvRoomProps> = ({
 
           {/* OSD kênh / màn */}
           <div
-            className="absolute left-[22px] top-[16px] text-[9px] text-[#7aff8c]"
+            className="absolute left-[22px] top-[16px] font-body font-extrabold text-xs text-[#7aff8c]"
             style={{
-              fontFamily: "'Press Start 2P', monospace",
               textShadow: '1px 1px 0 #0a1e0e',
             }}
           >
             {osdCh}
           </div>
           <div
-            className="absolute left-[22px] bottom-[16px] px-[6px] py-[3px] text-[10px] font-bold tracking-[1px] text-white"
+            className="absolute left-[22px] bottom-[16px] px-[6px] py-[3px] font-body text-xs font-bold tracking-[0.06em] text-white"
             style={{ background: 'rgba(0,0,0,0.55)' }}
           >
             {osdName}

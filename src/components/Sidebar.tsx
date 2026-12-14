@@ -54,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
 }) => {
   const { theme } = useTheme();
+  const isPixel = theme === 'pixel';
 
   const handleClick = (mode: GameMode) => {
     if (mode === activeMode) return;
@@ -70,12 +71,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         <div className="theme-panel p-3 flex flex-col gap-2 flex-1 justify-between">
           <div className="flex flex-col gap-2">
-            <p
-              className={[
-                'font-display font-bold text-xs text-[var(--text-secondary)] px-2 pt-1 pb-1',
-                theme === 'navy' ? 'uppercase tracking-[0.07em]' : '',
-              ].join(' ')}
-            >
+            <p className="font-body font-extrabold text-xs tracking-[0.06em] uppercase text-[var(--muted)] px-2 pt-1 pb-1">
               CHẾ ĐỘ CHƠI
             </p>
 
@@ -89,13 +85,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   aria-current={active ? 'page' : undefined}
                   className={[
                     'w-full text-left px-3 py-2.5 flex items-center gap-3 cursor-pointer transition-all duration-150',
-                    'rounded-[var(--radius-control)] border-[var(--border-width-sm)]',
-                    'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
+                    isPixel ? 'rounded-[var(--radius-md)] pixel-focus hover:-translate-y-0.5' : 'rounded-[var(--radius-control)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
                     active
-                      ? theme === 'pixel'
-                        ? 'bg-[#E8C27A] text-[#070A15] border-[#070A15] shadow-[3px_3px_0_#070A15]'
-                        : 'bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white border-[rgba(192,132,252,0.5)] shadow-[0_6px_20px_rgba(99,102,241,0.38)]'
-                      : 'bg-transparent text-[var(--text-primary)] border-transparent hover:bg-[var(--bg-surface-alt)]',
+                      ? isPixel
+                        ? 'bg-[var(--gold)] text-[var(--text-on-accent)] border-[3px] border-[var(--ink)] shadow-[var(--shadow-hard)]'
+                        : 'bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white border border-[rgba(192,132,252,0.5)] shadow-[0_6px_20px_rgba(99,102,241,0.38)]'
+                      : isPixel
+                        ? 'bg-transparent text-[var(--text)] border-[3px] border-transparent hover:bg-[var(--panel-2)]'
+                        : 'bg-transparent text-[var(--text-primary)] border border-transparent hover:bg-[var(--bg-surface-alt)]',
                   ].join(' ')}
                 >
                   {item.id === 'mimic' ? (
@@ -115,10 +112,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       className={[
                         'font-body text-xs leading-tight',
                         active
-                          ? theme === 'pixel'
-                            ? 'text-[#070A15]/80 font-semibold'
+                          ? isPixel
+                            ? 'text-[var(--text-on-accent)]/85 font-bold'
                             : 'text-white/85'
-                          : 'text-[var(--text-secondary)]',
+                          : 'text-[var(--muted)]',
                       ].join(' ')}
                     >
                       {item.sublabel}
@@ -130,21 +127,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           {/* Nút bánh răng ở cuối sidebar mở drawer Nhận diện */}
-          <div className="pt-2 mt-2 border-t border-[var(--border-subtle)]">
+          <div
+            className={[
+              'pt-2 mt-2',
+              isPixel ? 'border-t-2 border-[var(--ink)]' : 'border-t border-[var(--border-subtle)]',
+            ].join(' ')}
+          >
             <button
               type="button"
               onClick={() => {
                 sfx.playClick();
                 onOpenSettings();
               }}
-              className="w-full text-left px-3 py-2.5 flex items-center gap-3 cursor-pointer transition-all duration-150 rounded-[var(--radius-control)] border-[var(--border-width-sm)] border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-surface-alt)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]"
+              className={[
+                'w-full text-left px-3 py-2.5 flex items-center gap-3 cursor-pointer transition-all duration-150',
+                isPixel
+                  ? 'rounded-[var(--radius-md)] border-2 border-transparent text-[var(--text)] hover:bg-[var(--panel-2)] hover:-translate-y-0.5 pixel-focus'
+                  : 'rounded-[var(--radius-control)] border border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-surface-alt)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
+              ].join(' ')}
             >
-              <PixelGearIcon size={18} className="text-[var(--accent-info)]" />
+              <PixelGearIcon size={18} className="text-[var(--sky)]" />
               <div className="flex flex-col min-w-0">
-                <span className="font-display font-bold text-sm leading-tight truncate">
+                <span className="font-body font-extrabold text-sm leading-tight truncate">
                   Nhận diện
                 </span>
-                <span className="font-body text-xs text-[var(--text-secondary)] leading-tight">
+                <span className="font-body text-xs text-[var(--muted)] leading-tight">
                   Cài đặt &amp; Dataset
                 </span>
               </div>
@@ -156,7 +163,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Chọn chế độ chơi"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-header)] px-3 py-2"
+        className={[
+          'md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--bg-sidebar)] px-3 py-2',
+          isPixel ? 'border-t-[3px] border-[var(--ink)]' : 'border-t border-[var(--border-subtle)]',
+        ].join(' ')}
       >
         <div className="flex items-center gap-2 max-w-md mx-auto">
           <div className="grid grid-cols-4 gap-1 flex-1">
@@ -170,13 +180,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   aria-current={active ? 'page' : undefined}
                   className={[
                     'min-h-[44px] px-1 py-1.5 flex items-center justify-center gap-1 cursor-pointer transition-all duration-150',
-                    'rounded-[var(--radius-control)] border-[var(--border-width-sm)]',
-                    'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
+                    isPixel
+                      ? 'rounded-[var(--radius-md)] border-2 pixel-focus'
+                      : 'rounded-[var(--radius-control)] border focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
                     active
-                      ? theme === 'pixel'
-                        ? 'bg-[#E8C27A] text-[#070A15] border-[#070A15] shadow-[2px_3px_0_#070A15]'
+                      ? isPixel
+                        ? 'bg-[var(--gold)] text-[var(--text-on-accent)] border-[var(--ink)] shadow-[var(--shadow-hard-sm)]'
                         : 'bg-gradient-to-r from-[#6366F1] to-[#8B5CF6] text-white border-[rgba(192,132,252,0.5)] shadow-[0_4px_14px_rgba(99,102,241,0.35)]'
-                      : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-subtle)]',
+                      : 'bg-[var(--panel)] text-[var(--text)] border-[var(--border-subtle)]',
                   ].join(' ')}
                 >
                   {item.id === 'mimic' ? (
@@ -188,7 +199,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   ) : (
                     <PixelPoseTestIcon size={15} />
                   )}
-                  <span className="font-display font-bold text-[11px] truncate">
+                  <span className="font-display font-bold text-xs truncate">
                     {item.shortLabel}
                   </span>
                 </button>
@@ -204,7 +215,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
             aria-label="Cài đặt nhận diện"
             title="Cài đặt nhận diện"
-            className="min-h-[44px] min-w-[44px] px-2.5 flex items-center justify-center cursor-pointer rounded-[var(--radius-control)] border-[var(--border-width-sm)] bg-[var(--bg-surface)] text-[var(--accent-info)] border-[var(--border-subtle)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]"
+            className={[
+              'min-h-[44px] min-w-[44px] px-2.5 flex items-center justify-center cursor-pointer bg-[var(--panel)] text-[var(--sky)] border-[var(--border-subtle)]',
+              isPixel
+                ? 'rounded-[var(--radius-md)] border-2 pixel-focus'
+                : 'rounded-[var(--radius-control)] border focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent-info)]',
+            ].join(' ')}
           >
             <PixelGearIcon size={18} />
           </button>

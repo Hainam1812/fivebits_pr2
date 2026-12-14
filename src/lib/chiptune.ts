@@ -88,6 +88,7 @@ export class ChiptuneEngine {
   private scheduledStep = 0; // Bước 16th-note (1/4 phách), tính từ -16 (4 phách đếm nhịp)
   private nextStepSongMs = 0;
   private leadMuteUntilCtx = 0;
+  private withBacking = true;
 
   private ensureAudioGraph(ctx: AudioContext): void {
     if (this.ctx === ctx && this.masterGain && this.compressor) {
@@ -148,7 +149,8 @@ export class ChiptuneEngine {
     ctx: AudioContext,
     chart: BeatChart,
     totalDurationMs: number,
-    startBeatOffset = -4
+    startBeatOffset = -4,
+    withBacking = true
   ): void {
     this.ensureAudioGraph(ctx);
     this.songId = chart.id;
@@ -157,6 +159,7 @@ export class ChiptuneEngine {
     this.scheduledStep = startBeatOffset * 4; // 4 bước 16th mỗi phách
     this.nextStepSongMs = (this.scheduledStep / 4) * (60000 / this.bpm);
     this.leadMuteUntilCtx = 0;
+    this.withBacking = withBacking;
   }
 
   public resetStepCursorToSongMs(songMs: number): void {
@@ -198,6 +201,10 @@ export class ChiptuneEngine {
         const beatLeft = Math.abs(step) / 4;
         this.playMetronomeTick(when, beatLeft === 1);
       }
+      return;
+    }
+
+    if (!this.withBacking) {
       return;
     }
 
